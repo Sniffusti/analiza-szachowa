@@ -992,3 +992,13 @@ body.board-max .tools .icon-btn:not(#btn-max):not(#btn-flip) { display: none; }
 .tour-rounds .tr.cur { outline: 2px solid var(--accent); }
 .tour-end { padding: 8px 10px; border-radius: 8px; background: var(--raise); margin: 8px 0; }
 .up { color: #6cc04a; }
+
+/* katalog motywów zadań */
+.theme-group { border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; margin: 8px 0; background: var(--card, transparent); }
+.theme-group summary { cursor: pointer; font-weight: 700; padding: 4px 0; }
+.theme-list { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 4px; }
+.theme-chip { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); background: var(--raise); color: var(--text); border-radius: 999px; padding: 6px 12px; font-size: 13px; cursor: pointer; }
+.theme-chip:hover { border-color: var(--accent); }
+.theme-chip small { font: 600 11px var(--mono); color: var(--muted); }
+.theme-chip small.up { color: #6cc04a; } .theme-chip small.down { color: #e5534b; }
+.theme-chip.weak { border-color: #e5534b66; }

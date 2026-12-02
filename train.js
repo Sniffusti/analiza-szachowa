@@ -14,25 +14,38 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const DAY = 86400000;
 const START = new Chess().fen();
 
-export const THEMES = [
-  ['mix', 'Losowe'], ['mateIn1', 'Mat w 1'], ['mateIn2', 'Mat w 2'], ['mateIn3', 'Mat w 3'], ['mate', 'Mat'],
-  ['fork', 'Widełki'], ['pin', 'Związanie'], ['skewer', 'Przeszycie'], ['hangingPiece', 'Wisząca figura'],
-  ['discoveredAttack', 'Odsłonięty atak'], ['doubleCheck', 'Podwójny szach'], ['sacrifice', 'Poświęcenie'],
-  ['deflection', 'Odciągnięcie'], ['attraction', 'Przyciągnięcie'], ['clearance', 'Oczyszczenie'],
-  ['interference', 'Przesłonięcie'], ['intermezzo', 'Ruch pośredni'], ['xRayAttack', 'Atak rentgenowski'],
-  ['trappedPiece', 'Pułapka na figurę'], ['capturingDefender', 'Zbicie obrońcy'], ['quietMove', 'Cichy ruch'],
-  ['defensiveMove', 'Obrona'], ['zugzwang', 'Zugzwang'], ['exposedKing', 'Odsłonięty król'],
-  ['kingsideAttack', 'Atak na skrzydle królewskim'], ['queensideAttack', 'Atak na skrzydle hetmańskim'],
-  ['backRankMate', 'Mat na ostatniej linii'], ['smotheredMate', 'Mat zduszony'], ['anastasiaMate', 'Mat Anastazji'],
-  ['arabianMate', 'Mat arabski'], ['bodenMate', 'Mat Bodena'], ['hookMate', 'Mat hakiem'], ['dovetailMate', 'Mat jaskółczy ogon'],
-  ['promotion', 'Promocja'], ['underPromotion', 'Słaba promocja'], ['advancedPawn', 'Zaawansowany pionek'],
-  ['enPassant', 'Bicie w przelocie'], ['castling', 'Roszada'],
-  ['opening', 'Debiut'], ['middlegame', 'Gra środkowa'], ['endgame', 'Końcówka'],
-  ['rookEndgame', 'Końcówka wieżowa'], ['pawnEndgame', 'Końcówka pionkowa'], ['queenEndgame', 'Końcówka hetmańska'],
-  ['bishopEndgame', 'Końcówka gońcowa'], ['knightEndgame', 'Końcówka skoczkowa'],
-  ['oneMove', 'Jeden ruch'], ['short', 'Krótkie'], ['long', 'Długie'], ['veryLong', 'Bardzo długie'],
-  ['crushing', 'Miażdżąca przewaga'], ['advantage', 'Przewaga'], ['equality', 'Wyrównanie'],
+// Motywy zadań lichess w grupach (wszystkie „angle” obsługiwane przez /api/puzzle/next).
+export const THEME_GROUPS = [
+  ['Ogólne', [['mix', 'Losowe'], ['oneMove', 'Jeden ruch'], ['short', 'Krótkie'], ['long', 'Długie'], ['veryLong', 'Bardzo długie'],
+    ['crushing', 'Miażdżąca przewaga'], ['advantage', 'Przewaga'], ['equality', 'Wyrównanie']]],
+  ['Maty', [['mate', 'Mat'], ['mateIn1', 'Mat w 1'], ['mateIn2', 'Mat w 2'], ['mateIn3', 'Mat w 3'], ['mateIn4', 'Mat w 4'], ['mateIn5', 'Mat w 5 i więcej']]],
+  ['Wzory matowe', [['backRankMate', 'Mat na ostatniej linii'], ['smotheredMate', 'Mat zduszony'], ['anastasiaMate', 'Mat Anastazji'],
+    ['arabianMate', 'Mat arabski'], ['bodenMate', 'Mat Bodena'], ['hookMate', 'Mat hakiem'], ['dovetailMate', 'Mat jaskółczy ogon'],
+    ['swallowstailMate', 'Mat jaskółczego ogona (Gueridon)'], ['doubleBishopMate', 'Mat dwoma gońcami'], ['killBoxMate', 'Mat w pudełku'],
+    ['vukovicMate', 'Mat Vukovicia'], ['balestraMate', 'Mat Balestry'], ['blindSwineMate', 'Mat ślepych świń'], ['cornerMate', 'Mat w rogu'],
+    ['epauletteMate', 'Mat epoletowy'], ['morphysMate', 'Mat Morphy’ego'], ['operaMate', 'Mat operowy'], ['pillsburysMate', 'Mat Pillsbury’ego'],
+    ['triangleMate', 'Mat trójkątny']]],
+  ['Taktyka', [['fork', 'Widełki'], ['pin', 'Związanie'], ['skewer', 'Przeszycie'], ['hangingPiece', 'Wisząca figura'],
+    ['discoveredAttack', 'Odsłonięty atak'], ['discoveredCheck', 'Odsłonięty szach'], ['doubleCheck', 'Podwójny szach'], ['sacrifice', 'Poświęcenie'],
+    ['deflection', 'Odciągnięcie'], ['attraction', 'Przyciągnięcie'], ['clearance', 'Oczyszczenie'], ['interference', 'Przesłonięcie'],
+    ['intermezzo', 'Ruch pośredni'], ['xRayAttack', 'Atak rentgenowski'], ['trappedPiece', 'Pułapka na figurę'], ['capturingDefender', 'Zbicie obrońcy'],
+    ['quietMove', 'Cichy ruch'], ['defensiveMove', 'Obrona'], ['zugzwang', 'Zugzwang'], ['attackingF2F7', 'Atak na f2 / f7']]],
+  ['Atak na króla', [['exposedKing', 'Odsłonięty król'], ['kingsideAttack', 'Atak na skrzydle królewskim'], ['queensideAttack', 'Atak na skrzydle hetmańskim']]],
+  ['Pionki i ruchy specjalne', [['promotion', 'Promocja'], ['underPromotion', 'Słaba promocja'], ['advancedPawn', 'Zaawansowany pionek'],
+    ['enPassant', 'Bicie w przelocie'], ['castling', 'Roszada']]],
+  ['Faza partii', [['opening', 'Debiut'], ['middlegame', 'Gra środkowa'], ['endgame', 'Końcówka']]],
+  ['Końcówki', [['pawnEndgame', 'Końcówka pionkowa'], ['rookEndgame', 'Końcówka wieżowa'], ['queenEndgame', 'Końcówka hetmańska'],
+    ['queenRookEndgame', 'Hetman i wieża'], ['bishopEndgame', 'Końcówka gońcowa'], ['knightEndgame', 'Końcówka skoczkowa']]],
+  ['Z partii mistrzów', [['master', 'Partie mistrzów'], ['masterVsMaster', 'Mistrz kontra mistrz'], ['superGM', 'Partie super-arcymistrzów']]],
+  ['Debiuty', [['Sicilian_Defense', 'Obrona sycylijska'], ['French_Defense', 'Obrona francuska'], ['Caro-Kann_Defense', 'Obrona Caro-Kann'],
+    ['Italian_Game', 'Partia włoska'], ['Ruy_Lopez', 'Partia hiszpańska'], ['Scotch_Game', 'Partia szkocka'], ['Vienna_Game', 'Partia wiedeńska'],
+    ['Scandinavian_Defense', 'Obrona skandynawska'], ['Pirc_Defense', 'Obrona Pirca'], ['Alekhine_Defense', 'Obrona Alechina'],
+    ['Philidor_Defense', 'Obrona Philidora'], ['Petrovs_Defense', 'Obrona rosyjska (Pietrowa)'], ['Kings_Gambit_Accepted', 'Gambit królewski przyjęty'],
+    ['Queens_Pawn_Game', 'Gra pionem hetmańskim'], ['Queens_Gambit_Declined', 'Gambit hetmański odrzucony'], ['Slav_Defense', 'Obrona słowiańska'],
+    ['Kings_Indian_Defense', 'Obrona królewsko-indyjska'], ['Nimzo-Indian_Defense', 'Obrona nimzoindyjska'], ['Dutch_Defense', 'Obrona holenderska'],
+    ['English_Opening', 'Partia angielska']]],
 ];
+export const THEMES = THEME_GROUPS.flatMap(([, list]) => list);
 const THEME_PL = Object.fromEntries(THEMES);
 
 // ---------------------------------------------------------------- plansza treningowa
@@ -78,6 +91,25 @@ async function runDaily() {
 // ---------------------------------------------------------------- kafelki zadań
 const TILE_THEMES = [['mateIn1', '♚', 'Mat w 1'], ['mateIn2', '♛', 'Mat w 2'], ['fork', '⑂', 'Widełki'], ['pin', '📌', 'Związanie'], ['skewer', '➶', 'Przeszycie'], ['hangingPiece', '◌', 'Wisząca figura'],
   ['discoveredAttack', '⇄', 'Odsłonięty atak'], ['sacrifice', '✶', 'Poświęcenie'], ['backRankMate', '▁', 'Mat na ostatniej linii'], ['promotion', '♕', 'Promocja'], ['endgame', '♔', 'Końcówka'], ['defensiveMove', '⛨', 'Obrona']];
+// statystyki motywów: ile zadań z danym motywem rozwiązano / nie rozwiązano
+function themeStats() { return A.store.get('pzThemeStats', {}); }
+function recordThemes(themes, ok) {
+  const ts = themeStats();
+  for (const t of themes || []) { const x = ts[t] || { ok: 0, bad: 0 }; ok ? x.ok++ : x.bad++; ts[t] = x; }
+  A.store.set('pzThemeStats', ts);
+}
+function themePct(x) { return x ? Math.round((x.ok / (x.ok + x.bad)) * 100) : null; }
+function weakThemes(n = 4) {
+  const ts = themeStats();
+  return Object.entries(ts).filter(([k, x]) => THEME_PL[k] && x.ok + x.bad >= 4 && themePct(x) < 70 && !['short', 'long', 'veryLong', 'oneMove', 'crushing', 'advantage', 'equality', 'middlegame', 'opening', 'endgame', 'mate'].includes(k))
+    .sort((a, b) => themePct(a[1]) - themePct(b[1])).slice(0, n);
+}
+function allThemesHtml() {
+  const ts = themeStats();
+  return THEME_GROUPS.filter(([g]) => g !== 'Ogólne').map(([g, list]) => `<details class="theme-group"${g === 'Taktyka' || g === 'Maty' ? ' open' : ''}><summary>${g} <small class="muted">${list.length}</small></summary>
+    <div class="theme-list">${list.map(([k, v]) => { const x = ts[k]; const p = themePct(x);
+      return `<button class="theme-chip" data-theme="${k}"><span>${esc(v)}</span>${x ? `<small class="${p >= 70 ? 'up' : p < 50 ? 'down' : ''}">${p}% · ${x.ok + x.bad}</small>` : ''}</button>`; }).join('')}</div></details>`).join('');
+}
 async function renderPzHome() {
   const s = pzStats();
   const mistakes = await getMistakes();
@@ -96,7 +128,12 @@ async function renderPzHome() {
     </div>
     <h3>Motywy</h3>
     <div class="theme-tiles">${TILE_THEMES.map(([k, g, n]) => `<button class="theme-tile" data-theme="${k}"><b>${g}</b><span>${n}</span></button>`).join('')}
-      <button class="theme-tile" data-pz="puzzles"><b>⋯</b><span>Wszystkie motywy</span></button></div>`;
+      <button class="theme-tile" data-pz="puzzles"><b>⋯</b><span>Wybierz i rozwiązuj</span></button></div>
+    ${(() => { const w = weakThemes(); return w.length ? `<h3>Do poprawy</h3><p class="muted">Motywy, w których najczęściej się mylisz – kliknij, żeby je poćwiczyć.</p>
+      <div class="theme-list">${w.map(([k, x]) => `<button class="theme-chip weak" data-theme="${k}"><span>${esc(THEME_PL[k])}</span><small class="down">${themePct(x)}% · ${x.ok + x.bad}</small></button>`).join('')}</div>` : ''; })()}
+    <h3>Wszystkie motywy</h3>
+    <p class="muted">Procent to Twoja skuteczność w danym motywie (i liczba zadań).</p>
+    ${allThemesHtml()}`;
   fx.enter($('train-pzhome').querySelectorAll('.pz-hero, .pz-tile, .theme-tile'), { step: 22 });
 }
 
@@ -260,6 +297,7 @@ async function nextLichessPuzzle() {
       st.rating = Math.round(st.rating + 24 * ((ok ? 1 : 0) - exp));
       if (ok) { st.solved++; st.streak++; } else { st.failed++; st.streak = 0; }
       savePzStats(); renderPzStats(); A.pushRating?.('puzzle', st.rating); if (ok) A.markActive?.();
+      recordThemes(data.puzzle.themes, ok);
     },
     next: nextLichessPuzzle,
   }, 'pz-box');
@@ -845,7 +883,7 @@ async function renderTutorReport() {
 // ---------------------------------------------------------------- inicjalizacja
 export function initTraining(api) {
   A = api;
-  $('pz-theme').innerHTML = THEMES.map(([k, v]) => `<option value="${k}">${v}</option>`).join('');
+  $('pz-theme').innerHTML = THEME_GROUPS.map(([g, list]) => `<optgroup label="${g}">${list.map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</optgroup>`).join('');
   $('pz-theme').value = A.store.get('pzTheme', 'mix');
   $('pz-diff').value = A.store.get('pzDiff', 'normal');
   $('train-sub').onclick = (e) => { const s = e.target.dataset.sub; if (s) setSub(s); };

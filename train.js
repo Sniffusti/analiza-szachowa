@@ -123,6 +123,7 @@ async function renderPzHome() {
     <div class="pz-tiles">
       <button class="pz-tile t1" data-pz="puzzles"><b>✦</b><span>Zadania</span><small>z rankingiem ${s.rating}</small></button>
       <button class="pz-tile t2" data-pz="rush"><b>⚡</b><span>Puzzle Rush</span><small>rekord ${Math.max(best['3'] || 0, best['5'] || 0, best.survival || 0)}</small></button>
+      <button class="pz-tile t5" data-pz="rush" data-variant="storm"><b>⛈</b><span>Puzzle Storm</span><small>rekord ${best.storm || 0}</small></button>
       <button class="pz-tile t3" data-pz="mistakes"><b>✕</b><span>Moje błędy</span><small>${due} do powtórki</small></button>
       <button class="pz-tile t4" data-pz="daily"><b>★</b><span>Zadanie dnia</span><small>codziennie nowe</small></button>
     </div>
@@ -187,7 +188,7 @@ function runPuzzle(p, boxId) {
   });
   async function finish(ok) {
     st.done = true;
-    if (p.rush) { status(ok ? '✓ Dobrze!' : '✕ Błąd', ok ? 'ok' : 'bad'); p.onDone?.(ok); view(); if (p.next) setTimeout(p.next, ok ? 450 : 1100); return; }
+    if (p.rush) { status(ok ? '✓ Dobrze!' : '✕ Błąd', ok ? 'ok' : 'bad'); p.onDone?.(ok); view(); if (p.next) setTimeout(p.next, p.fast ? (ok ? 150 : 650) : (ok ? 450 : 1100)); return; }
     if (ok && !st.failed) { status('✓ Rozwiązane!', 'ok'); A.sound.play('Confirmation'); }
     else if (ok) status('✓ Rozwiązane (z błędem po drodze).', 'ok');
     else status('Rozwiązanie pokazane.', 'bad');
@@ -315,40 +316,82 @@ async function fetchPuzzle(diff) {
   if (!r.ok) throw new Error('HTTP ' + r.status);
   return r.json();
 }
+// Puzzle Storm: 3 minuty, bez limitu błędów; błąd = −10 s, seria (combo) daje dodatkowy czas.
+const STORM_BONUS = [[5, 3], [12, 5], [20, 7], [30, 10]];
+function stormBonus(combo) { const hit = STORM_BONUS.find(([n]) => n === combo); if (hit) return hit[1]; return combo > 30 && combo % 10 === 0 ? 10 : 0; }
+async function fetchStormSet() {
+  const plan = [['easiest', 8], ['easier', 10], ['normal', 12], ['harder', 12], ['hardest', 20]];
+  const res = await Promise.all(plan.map(async ([d, nb]) => {
+    const r = await fetch(`https://lichess.org/api/puzzle/batch/mix?nb=${nb}&difficulty=${d}`, { headers: { Accept: 'application/json' } });
+    if (!r.ok) throw new Error(r.status === 429 ? 'za dużo zapytań – odczekaj minutę' : 'HTTP ' + r.status);
+    return (await r.json()).puzzles || [];
+  }));
+  return res.flat().sort((a, b) => a.puzzle.rating - b.puzzle.rating);
+}
+function stormFlash(txt, cls) {
+  const el = $('rush-flash'); if (!el) return;
+  el.textContent = txt; el.className = 'rush-flash show ' + cls;
+  clearTimeout(stormFlash.t); stormFlash.t = setTimeout(() => { el.className = 'rush-flash'; }, 900);
+}
 function rushUi() {
   $('rush-score').textContent = RU.score ?? 0;
-  $('rush-strikes').innerHTML = [0, 1, 2].map((i) => `<span class="${i < (RU.strikes || 0) ? 'x' : ''}">${i < (RU.strikes || 0) ? '✕' : '○'}</span>`).join('');
+  const storm = RU.mode === 'storm';
+  $('rush-strikes-l').textContent = storm ? 'Combo' : 'Błędy';
+  $('rush-strikes').innerHTML = storm ? `<span class="mono combo">${RU.combo || 0}</span>`
+    : [0, 1, 2].map((i) => `<span class="${i < (RU.strikes || 0) ? 'x' : ''}">${i < (RU.strikes || 0) ? '✕' : '○'}</span>`).join('');
   const best = A.store.get('rushBest', {});
-  $('rush-best').textContent = `Rekordy: 3 min – ${best['3'] || 0} · 5 min – ${best['5'] || 0} · przetrwanie – ${best.survival || 0} · seria – ${best.streak || 0}`;
+  $('rush-best').textContent = `Rekordy: Storm – ${best.storm || 0} · 3 min – ${best['3'] || 0} · 5 min – ${best['5'] || 0} · przetrwanie – ${best.survival || 0} · seria – ${best.streak || 0}`;
 }
 async function startRush(mode) {
   clearInterval(RU.timer);
-  Object.assign(RU, { on: true, mode, score: 0, strikes: 0, maxStrikes: mode === 'streak' ? 1 : 3, end: mode === 'survival' || mode === 'streak' ? null : Date.now() + (+mode) * 60000, next: null });
+  const storm = mode === 'storm';
+  Object.assign(RU, { on: true, mode, score: 0, strikes: 0, combo: 0, maxCombo: 0, maxStrikes: mode === 'streak' ? 1 : storm ? Infinity : 3,
+    end: mode === 'survival' || mode === 'streak' ? null : Date.now() + (storm ? 3 : +mode) * 60000, next: null, queue: null, qi: 0, t0: Date.now() });
   $('rush-start-row').hidden = true;
   rushUi();
+  if (storm) {
+    RU.end = null; $('rush-time').textContent = '3:00';
+    $('rush-box').innerHTML = '<p class="muted">Pobieram zadania z lichess…</p>';
+    try { RU.queue = await fetchStormSet(); } catch (e) { RU.on = false; $('rush-box').innerHTML = `<p class="muted">Nie udało się pobrać zadań (${esc(e.message)}).</p>`; $('rush-start-row').hidden = false; return; }
+    if (!RU.on) return;
+    RU.end = Date.now() + 180000;   // zegar rusza dopiero gdy zadania są gotowe
+  }
   RU.timer = setInterval(() => {
     if (!RU.end) { $('rush-time').textContent = '∞'; return; }
     const left = Math.max(0, RU.end - Date.now());
     $('rush-time').textContent = `${Math.floor(left / 60000)}:${String(Math.floor(left / 1000) % 60).padStart(2, '0')}`;
     if (!left) endRush('Koniec czasu!');
   }, 250);
-  RU.next = fetchPuzzle(rushDiff());
+  if (!storm) RU.next = fetchPuzzle(rushDiff());
   nextRush();
 }
 async function nextRush() {
   if (!RU.on) return;
   let data;
-  try { data = await RU.next; } catch (e) { $('rush-box').innerHTML = `<p class="muted">Nie udało się pobrać zadania (${esc(e.message)}).</p>`; return endRush('Błąd połączenia'); }
-  if (!RU.on) return;
-  RU.next = fetchPuzzle(rushDiff()).catch((e) => { throw e; });
+  if (RU.mode === 'storm') {
+    if (RU.qi >= RU.queue.length - 3 && !RU.more) RU.more = fetchPuzzle('hardest').then((d) => { RU.queue.push(d); RU.more = null; }).catch(() => { RU.more = null; });
+    data = RU.queue[RU.qi++];
+    if (!data) return endRush('Koniec zadań!');
+  } else {
+    try { data = await RU.next; } catch (e) { $('rush-box').innerHTML = `<p class="muted">Nie udało się pobrać zadania (${esc(e.message)}).</p>`; return endRush('Błąd połączenia'); }
+    if (!RU.on) return;
+    RU.next = fetchPuzzle(rushDiff()).catch((e) => { throw e; });
+  }
   const c = new Chess();
   let last = null;
   for (const san of data.game.pgn.split(' ')) { try { last = c.move(san); } catch { break; } }
   runPuzzle({
-    fen: c.fen(), sol: data.puzzle.solution, lastMove: last ? [last.from, last.to] : null, rush: true,
+    fen: c.fen(), sol: data.puzzle.solution, lastMove: last ? [last.from, last.to] : null, rush: true, fast: RU.mode === 'storm',
     title: `Zadanie ${RU.score + RU.strikes + 1} · ranking ${data.puzzle.rating}`,
     onDone(ok) {
       if (ok) RU.score++; else RU.strikes++;
+      if (RU.mode === 'storm' && RU.end) {
+        if (ok) {
+          RU.combo++; RU.maxCombo = Math.max(RU.maxCombo, RU.combo);
+          const b = stormBonus(RU.combo);
+          if (b) { RU.end += b * 1000; stormFlash(`+${b} s  combo ${RU.combo}!`, 'ok'); }
+        } else { RU.combo = 0; RU.end -= 10000; stormFlash('−10 s', 'bad'); }
+      }
       rushUi();
       if (RU.strikes >= RU.maxStrikes) endRush(RU.mode === 'streak' ? 'Koniec serii!' : 'Trzy błędy!');
     },
@@ -363,7 +406,9 @@ function endRush(why) {
   const rec = RU.score > (best[RU.mode] || 0);
   if (rec) { best[RU.mode] = RU.score; A.store.set('rushBest', best); }
   A.sound.play(rec ? 'Confirmation' : 'GenericNotify');
-  $('rush-box').innerHTML = `<div class="result-card"><div class="rc-title">${esc(why)}</div><div class="rc-rating"><b class="mono">${RU.score}</b><small>rozwiązanych zadań${rec ? ' – nowy rekord! 🏆' : ''}</small></div>
+  const tot = RU.score + RU.strikes, secs = Math.max(1, (Date.now() - RU.t0) / 1000);
+  const extra = RU.mode === 'storm' ? `<div class="storm-sum"><span><b class="mono">${tot}</b><small>zadań</small></span><span><b class="mono">${tot ? Math.round((RU.score / tot) * 100) : 0}%</b><small>dokładność</small></span><span><b class="mono">${RU.maxCombo}</b><small>najdłuższe combo</small></span><span><b class="mono">${(secs / Math.max(1, tot)).toFixed(1)} s</b><small>na zadanie</small></span></div>` : '';
+  $('rush-box').innerHTML = `<div class="result-card"><div class="rc-title">${RU.mode === 'storm' ? '⛈ Puzzle Storm – ' : ''}${esc(why)}</div><div class="rc-rating"><b class="mono">${RU.score}</b><small>rozwiązanych zadań${rec ? ' – nowy rekord! 🏆' : ''}</small></div>${extra}
     ${A.catSays ? A.catSays(rec ? 'Nowy rekord! Tak trzymaj!' : 'Dobra robota! Spróbujesz pobić rekord?') : ''}</div>`;
   $('rush-start-row').hidden = false;
   current = null; A.S.train = null; A.render();
@@ -891,8 +936,8 @@ export function initTraining(api) {
   $('train-pzhome').addEventListener('click', (e) => {
     const t = e.target.closest('[data-theme]')?.dataset.theme;
     if (t) { $('pz-theme').value = t; setSub('puzzles'); nextLichessPuzzle(); return; }
-    const m = e.target.closest('[data-pz]')?.dataset.pz;
-    if (m) openPuzzles(m);
+    const el = e.target.closest('[data-pz]');
+    if (el) openPuzzles(el.dataset.pz, el.dataset.variant);
   });
   for (const b of document.querySelectorAll('[data-rush]')) b.onclick = () => startRush(b.dataset.rush);
   $('mk-start').onclick = nextMistake;

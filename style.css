@@ -1002,3 +1002,15 @@ body.board-max .tools .icon-btn:not(#btn-max):not(#btn-flip) { display: none; }
 .theme-chip small { font: 600 11px var(--mono); color: var(--muted); }
 .theme-chip small.up { color: #6cc04a; } .theme-chip small.down { color: #e5534b; }
 .theme-chip.weak { border-color: #e5534b66; }
+
+/* Puzzle Storm */
+.rush-head { position: relative; }
+.rush-flash { position: absolute; left: 50%; top: 100%; transform: translate(-50%, 0); font: 800 18px var(--mono); opacity: 0; pointer-events: none; transition: opacity .2s, transform .6s; z-index: 5; white-space: nowrap; }
+.rush-flash.show { opacity: 1; transform: translate(-50%, 6px); }
+.rush-flash.ok { color: #6cc04a; } .rush-flash.bad { color: #e5534b; }
+#rush-strikes .combo { color: var(--accent-l, #b79cff); }
+.storm-sum { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 10px 0; }
+.storm-sum span { display: grid; text-align: center; background: var(--raise); border-radius: 10px; padding: 8px 4px; }
+.storm-sum b { font-size: 18px; } .storm-sum small { color: var(--muted); font-size: 11px; }
+@media (max-width: 500px) { .storm-sum { grid-template-columns: repeat(2, 1fr); } }
+.pz-tile.t5 b { color: #5aa9ff; }

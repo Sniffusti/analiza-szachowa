@@ -477,9 +477,11 @@
             <div class="rush-head">
               <div class="rush-stat"><small>Wynik</small><b class="mono" id="rush-score">0</b></div>
               <div class="rush-stat"><small>Czas</small><b class="mono" id="rush-time">–</b></div>
-              <div class="rush-stat"><small>Błędy</small><b id="rush-strikes">○○○</b></div>
+              <div class="rush-stat"><small id="rush-strikes-l">Błędy</small><b id="rush-strikes">○○○</b></div>
+              <div class="rush-flash" id="rush-flash"></div>
             </div>
             <div class="row" id="rush-start-row">
+              <button class="btn primary" data-rush="storm" title="3 minuty, bez limitu błędów: błąd −10 s, combo daje dodatkowy czas">⛈ Storm</button>
               <button class="btn primary" data-rush="3">3 minuty</button>
               <button class="btn primary" data-rush="5">5 minut</button>
               <button class="btn" data-rush="survival">Przetrwanie (3 błędy)</button>

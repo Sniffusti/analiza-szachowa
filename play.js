@@ -35,6 +35,16 @@ const GROUPS = [['Początkujący', 0, 4], ['Średniozaawansowany', 4, 8], ['Zaaw
 const botAva = (b) => `bots/cat-${b.cat}.png`;
 function botForElo(elo) { return BOTS.reduce((a, b) => (Math.abs(b.elo - elo) < Math.abs(a.elo - elo) ? b : a)); }
 const RANKS = [[0, 'Kociak'], [1000, 'Łowca myszy'], [1400, 'Kot podwórkowy'], [1800, 'Tygrys'], [2200, 'Lew'], [2600, 'Arcykot']];
+// Turnieje kariery: kilka rund z coraz silniejszymi rywalami, nagroda rankingowa za zdobyte punkty.
+const TOURS = [
+  { id: 'podworko', name: 'Puchar Podwórka', rounds: 3, min: 0, add: [100, 200], perPt: 15, win: 30 },
+  { id: 'dachy', name: 'Turniej Dachów', rounds: 4, min: 1300, add: [200, 300], perPt: 25, win: 60 },
+  { id: 'tygrysy', name: 'Liga Tygrysów', rounds: 5, min: 1600, add: [250, 400], perPt: 35, win: 100 },
+  { id: 'mistrzostwa', name: 'Mistrzostwa Kotów', rounds: 7, min: 2000, add: [300, 500], perPt: 50, win: 200 },
+];
+const rnd = (a, b) => a + Math.round(Math.random() * (b - a));
+const capElo = (e) => Math.max(400, Math.min(3150, e));
+function careerOpp(rating, hard) { return capElo(hard ? rating + rnd(200, 300) : rating); }
 export function rankOf(r) { let n = RANKS[0][1]; for (const [min, name] of RANKS) if (r >= min) n = name; return n; }
 export function categoryOf(tcStr) {
   const base = +String(tcStr).split('+')[0] || 0, inc = +String(tcStr).split('+')[1] || 0;
@@ -153,7 +163,7 @@ function renderMoveList() {
   const cell = (i) => (h[i] ? `<span class="mv${i + 1 === cur ? ' cur' : ''}" data-ply="${i + 1}">${esc(h[i])}</span>` : '<span class="mv"></span>');
   for (let i = 0; i < h.length; i += 2) html += `<div class="mrow"><span class="mno">${i / 2 + 1}.</span>${cell(i)}${cell(i + 1)}</div>`;
   $('play-moves').innerHTML = html;
-  ($('play-moves').querySelector('.mv.cur') || $('play-moves').lastElementChild)?.scrollIntoView({ block: 'nearest' });
+  fx.scrollNearest($('play-moves').querySelector('.mv.cur') || $('play-moves').lastElementChild);
 }
 // ---------------------------------------------------------------- czat (online P2P i lichess)
 const CHAT = [];
@@ -189,7 +199,7 @@ function beginGame({ mode, color, tc, oppName, oppAva, oppRating, myRating, even
   Object.assign(G, {
     chess: new Chess(fen || undefined), color, on: true, mode, last: null, tc: String(tc || '0'), queue: [], pendingUci: null, viewPly: null,
     clocks: base ? { w: base * 60000, b: base * 60000 } : null, inc: (inc || 0) * 1000,
-    oppName, oppAva, oppRating, myRating, elo,
+    oppName, oppAva, oppRating, myRating, elo, tour: false, hard: false,
   });
   const me = A.profile().name || 'Ty';
   G.headers = { Event: event, White: color === 'w' ? me : oppName, Black: color === 'b' ? me : oppName, WhiteElo: color === 'w' ? myRating : oppRating, BlackElo: color === 'b' ? myRating : oppRating };
@@ -269,18 +279,23 @@ async function startBotGame(bot, opts = {}) {
   const p = A.profile();
   const mode = opts.mode || 'bot';
   G.engOpts = await configureEngine(bot.elo);
-  G.lastSetup = { kind: mode, bot, color };
+  G.lastSetup = { kind: mode, bot, color, tour: !!opts.tour, hard: !!opts.hard };
   beginGame({
     mode, color, tc: opts.tc ?? $('bot-tc').value, oppName: bot.name, oppAva: botAva(bot), oppRating: bot.elo, elo: bot.elo,
     myRating: mode === 'career' ? p.career.rating : p.rating, event: mode === 'career' ? `Kariera: ${bot.name} (${bot.elo})` : `${bot.name} (${bot.elo})`,
     fen: opts.fen,
   });
+  G.tour = !!opts.tour; G.hard = !!opts.hard;
+  const tr = A.profile().career.tour;
+  if (G.tour) G.headers.Event = `${tr?.name || 'Turniej'} · runda ${(tr?.round || 0) + 1}`;
+  else if (G.hard) G.headers.Event = `Kariera (trudny): ${bot.name} (${bot.elo})`;
   if (G.chess.turn() !== color) engineMove();
 }
 
 // ---------------------------------------------------------------- koniec partii
 async function endGame(res, reason) {
   if (!G.on) return;
+  G.tourInfo = ''; G.tourNext = false;
   G.on = false;
   G.queue = [];
   clearInterval(G.timer);
@@ -293,9 +308,29 @@ async function endGame(res, reason) {
   const elo = (mine, opp, k) => Math.round(k * (score - 1 / (1 + 10 ** ((opp - mine) / 400))));
   if (G.mode === 'bot' || G.mode === 'custom') { delta = elo(p.rating, G.elo, 24); p.rating += delta; label = 'Ranking z botami'; }
   if (G.mode === 'career') {
-    delta = elo(p.career.rating, G.elo, 40); p.career.rating = Math.max(100, p.career.rating + delta);
-    p.career.games++; if (res === 'win') p.career.wins++; p.career.best = Math.max(p.career.best, p.career.rating);
-    label = `Kariera · ${rankOf(p.career.rating)}`;
+    delta = elo(p.career.rating, G.elo, 40);
+    if ((G.hard || G.tour) && delta > 0) delta = Math.round(delta * 1.5);   // trudniejszy rywal = więcej punktów za wygraną
+    p.career.rating = Math.max(100, p.career.rating + delta);
+    p.career.games++; if (res === 'win') p.career.wins++;
+    label = `Kariera${G.hard ? ' (trudny)' : ''} · ${rankOf(p.career.rating)}`;
+    const t = G.tour && p.career.tour;
+    if (t) {
+      t.results.push(score); t.round++;
+      const pts = t.results.reduce((a, b) => a + b, 0);
+      if (t.round >= t.rounds) {
+        const won = pts / t.rounds >= 0.75;
+        const prize = Math.round(t.perPt * pts) + (won ? t.win : 0);
+        p.career.rating += prize; delta += prize;
+        p.career.trophies = [...(p.career.trophies || []), { name: t.name, pts, rounds: t.rounds, won, prize, date: Date.now() }].slice(-50);
+        G.tourInfo = `<div class="tour-end">${won ? '🏆' : '🎖️'} <b>${esc(t.name)}</b> zakończony: ${pts}/${t.rounds} pkt · nagroda <b class="up">+${prize}</b>${won ? ' (z bonusem za zwycięstwo)' : ''}</div>`;
+        p.career.tour = null;
+      } else {
+        G.tourInfo = `<div class="tour-end"><b>${esc(t.name)}</b>: po rundzie ${t.round}/${t.rounds} masz ${pts} pkt. Następny rywal: ${t.opps[t.round]}.</div>`;
+        G.tourNext = true;
+      }
+      label = `Turniej · ${rankOf(p.career.rating)}`;
+    }
+    p.career.best = Math.max(p.career.best, p.career.rating);
   }
   if (G.mode === 'online') {
     const cat = categoryOf(G.tc);
@@ -324,9 +359,11 @@ function showResult(res, reason, delta, label) {
   $('play-result').innerHTML = `<div class="result-card">
     <div class="rc-title">${res === 'win' ? '🏆 ' : ''}${t}</div><div class="muted">${esc(reason)}</div>
     ${label ? `<div class="rc-rating"><b class="mono">${val}</b> <span class="${delta >= 0 ? 'up' : 'down'}">${delta >= 0 ? '+' : ''}${delta}</span><small>${esc(label)}</small></div>` : ''}
+    ${G.tourInfo || ''}
     ${A.catSays(say)}
-    <button class="btn primary big" data-r="review">★ Przegląd partii</button>
-    <div class="row"><button class="btn" data-r="new">Nowa partia</button><button class="btn" data-r="rematch">Rewanż</button></div>
+    ${G.tourNext ? '<button class="btn primary big" data-r="tour-next">Następna runda turnieju →</button>' : ''}
+    <button class="btn ${G.tourNext ? '' : 'primary big'}" data-r="review">★ Przegląd partii</button>
+    <div class="row"><button class="btn" data-r="new">${G.tour ? 'Do kariery' : 'Nowa partia'}</button>${G.tour ? '' : '<button class="btn" data-r="rematch">Rewanż</button>'}</div>
   </div>`;
   fx.pop($('play-result').firstElementChild);
 }
@@ -572,6 +609,7 @@ function renderBots() {
 function renderCareer() {
   const p = A.profile();
   const c = p.career;
+  const hard = $('career-diff').value === 'hard';
   const opp = { ...botForElo(c.rating), elo: c.rating };
   const next = RANKS.find(([min]) => min > c.rating);
   const prev = [...RANKS].reverse().find(([min]) => min <= c.rating);
@@ -579,7 +617,35 @@ function renderCareer() {
   $('career-box').innerHTML = `<div class="career-top"><div><small class="eyebrow" style="margin:0">Twoja ranga</small><div class="career-rank">${esc(rankOf(c.rating))}</div></div><div class="career-rating mono">${c.rating}</div></div>
     <div class="bar"><div style="width:${pct}%"></div></div>
     <div class="muted">${next ? `Do rangi „${next[1]}” brakuje ${next[0] - c.rating} pkt.` : 'Najwyższa ranga!'} · partie ${c.games} · wygrane ${c.wins} · rekord ${c.best}</div>
-    <div class="career-opp"><img src="${botAva(opp)}" alt=""><div>${A.catSays(`Następny rywal: <b>${esc(opp.name)}</b> grający na Twoim poziomie (${c.rating}). Wygrywaj, żeby awansować – każdy kolejny przeciwnik będzie silniejszy!`)}</div></div>`;
+    <div class="career-opp"><img src="${botAva(opp)}" alt=""><div>${A.catSays(hard
+      ? `Tryb trudny: rywal ok. <b>${c.rating + 200}–${c.rating + 300}</b>. Za wygraną dostajesz dużo więcej punktów niż zwykle!`
+      : `Następny rywal: <b>${esc(opp.name)}</b> grający na Twoim poziomie (${c.rating}). Wygrywaj, żeby awansować – każdy kolejny przeciwnik będzie silniejszy!`)}</div></div>`;
+  renderTours();
+}
+function renderTours() {
+  const c = A.profile().career, t = c.tour;
+  const trophies = (c.trophies || []).filter((x) => x.won).length;
+  let html = `<h3 class="tour-title">Turnieje <small class="muted">· wygrane: ${trophies}</small></h3>`;
+  if (t) {
+    const pts = t.results.reduce((a, b) => a + b, 0);
+    html += `<div class="card tour on"><div class="tour-head"><b>${esc(t.name)}</b><span class="pill accent">runda ${t.round + 1}/${t.rounds}</span></div>
+      <div class="tour-rounds">${t.opps.map((e, i) => `<span class="tr ${i < t.round ? (t.results[i] === 1 ? 'w' : t.results[i] ? 'd' : 'l') : i === t.round ? 'cur' : ''}">${e}</span>`).join('')}</div>
+      <div class="muted">Masz ${pts} pkt. Nagroda: ${t.perPt} za punkt + ${t.win} za zwycięstwo turnieju (min. 75% punktów).</div>
+      <div class="row"><button class="btn primary" data-tour-next>Graj rundę ${t.round + 1} (rywal ${t.opps[t.round]})</button><button class="btn" data-tour-quit>Wycofaj się</button></div></div>`;
+  } else {
+    html += TOURS.map((x) => {
+      const lock = c.rating < x.min;
+      return `<div class="card tour ${lock ? 'locked' : ''}"><div class="tour-head"><b>${esc(x.name)}</b><span class="pill">${x.rounds} rund</span></div>
+        <div class="muted">Rywale +${x.add[0]}–${x.add[1]} od Twojego rankingu · nagroda do <b class="up">+${x.perPt * x.rounds + x.win}</b></div>
+        ${lock ? `<div class="muted">🔒 Wymaga rankingu kariery ${x.min}</div>` : `<button class="btn primary" data-tour="${x.id}">Zapisz się</button>`}</div>`;
+    }).join('');
+  }
+  $('career-tours').innerHTML = html;
+}
+function startTourRound() {
+  const t = A.profile().career.tour; if (!t) return;
+  const e = t.opps[t.round];
+  startBotGame({ ...botForElo(e), elo: e }, { mode: 'career', tour: true, tc: $('career-tc').value, color: t.round % 2 ? 'b' : 'w' });
 }
 function setPlaySub(s) {
   if (!G.on) showSetup();
@@ -616,7 +682,22 @@ export function initPlay(api) {
   $('play-sub').onclick = (e) => { const s = e.target.dataset.sub; if (s) setPlaySub(s); };
   $('bot-cats').onclick = (e) => { const b = e.target.closest('[data-bot]'); if (b) { selectedBot = BOTS[+b.dataset.bot]; A.store.set('bot', +b.dataset.bot); renderBots(); } };
   $('bot-start').onclick = () => startBotGame(selectedBot);
-  $('career-start').onclick = () => { const c = A.profile().career; startBotGame({ ...botForElo(c.rating), elo: c.rating }, { mode: 'career', tc: $('career-tc').value, color: pickColor('r') }); };
+  $('career-start').onclick = () => {
+    const c = A.profile().career, hard = $('career-diff').value === 'hard';
+    const e = careerOpp(c.rating, hard);
+    startBotGame({ ...botForElo(e), elo: e }, { mode: 'career', hard, tc: $('career-tc').value, color: pickColor('r') });
+  };
+  $('career-tours').onclick = (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    const p = A.profile();
+    if (b.dataset.tour) {
+      const x = TOURS.find((t) => t.id === b.dataset.tour);
+      const opps = Array.from({ length: x.rounds }, () => capElo(p.career.rating + rnd(x.add[0], x.add[1]))).sort((a, b) => a - b);
+      p.career.tour = { ...x, round: 0, results: [], opps };
+      A.saveProfile(p); renderTours(); A.toast(`Zapisano do turnieju „${x.name}”.`);
+    } else if (b.hasAttribute('data-tour-next')) startTourRound();
+    else if (b.hasAttribute('data-tour-quit')) { if (confirm('Wycofać się z turnieju? Zdobyte punkty przepadną.')) { p.career.tour = null; A.saveProfile(p); renderTours(); } }
+  };
   $('play-moves').onclick = (e) => {
     const m = e.target.closest('[data-ply]'); if (!m || !G.chess) return;
     const n = G.chess.history().length, v = +m.dataset.ply;
@@ -646,7 +727,8 @@ export function initPlay(api) {
     const r = e.target.closest('[data-r]')?.dataset.r;
     if (!r) return;
     if (r === 'review') { A.S.train = null; A.reviewPgn(G.pgn); }
-    if (r === 'new') { showSetup(); closeNet(); if (G.mode === 'career') renderCareer(); }
+    if (r === 'new') { showSetup(); closeNet(); if (G.mode === 'career') { setPlaySub('career'); renderCareer(); } }
+    if (r === 'tour-next') startTourRound();
     if (r === 'rematch') {
       if (G.mode === 'online') { send({ t: 'rematch?' }); A.toast('Wysłano propozycję rewanżu.'); }
       else if (G.mode === 'lichess') lichessStart('ai');

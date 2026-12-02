@@ -212,7 +212,7 @@ function renderStudy() {
   $('sv-chapters').innerHTML = V.st.chapters.map((c, i) => `<option value="${i}" ${i === V.ch ? 'selected' : ''}>${i + 1}. ${esc(c.name)}</option>`).join('');
   $('sv-cat').innerHTML = catSays(say);
   $('sv-tree').innerHTML = treeHtml(ch) || '<span class="muted">Brak ruchów – zagraj pierwszy ruch na szachownicy.</span>';
-  $('sv-tree').querySelector('.sm.cur')?.scrollIntoView({ block: 'nearest' });
+  fx.scrollNearest($('sv-tree').querySelector('.sm.cur'));
   if (V.editing) {
     $('sv-com').focus();
     $('sv-save').onclick = async () => { V.node.comment = $('sv-com').value.trim(); V.editing = false; await saveStudy(V.st); A.sound.play('Confirmation'); renderStudy(); };

@@ -533,7 +533,7 @@ function renderMoves() {
     const el = $(id);
     el.innerHTML = html;
     const cur = el.querySelector('.mv.cur, .vm.cur');
-    if (cur && el.offsetParent) cur.scrollIntoView({ block: 'nearest' });
+    if (cur && el.offsetParent) fx.scrollNearest(cur);
   }
 }
 for (const id of ['moves', 'moves-analysis']) {

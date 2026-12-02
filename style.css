@@ -978,3 +978,17 @@ body.board-max .tools .icon-btn:not(#btn-max):not(#btn-flip) { display: none; }
 .rs.l::after { display: none; }
 .rs.d::before { transform: translate(-50%, calc(-50% - 2px)); }
 .rs.d::after { transform: translate(-50%, calc(-50% + 2px)); }
+
+/* turnieje kariery */
+#career-tours { margin-top: 16px; display: grid; gap: 10px; }
+.tour-title { margin: 4px 0 0; }
+.tour { display: grid; gap: 8px; }
+.tour.on { outline: 1px solid var(--accent); }
+.tour.locked { opacity: .55; }
+.tour-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.tour-rounds { display: flex; flex-wrap: wrap; gap: 6px; }
+.tour-rounds .tr { font: 600 12px var(--mono); padding: 3px 8px; border-radius: 6px; background: var(--raise); }
+.tour-rounds .tr.w { background: #4f8f2f; color: #fff; } .tour-rounds .tr.l { background: #c0392b; color: #fff; } .tour-rounds .tr.d { background: #777; color: #fff; }
+.tour-rounds .tr.cur { outline: 2px solid var(--accent); }
+.tour-end { padding: 8px 10px; border-radius: 8px; background: var(--raise); margin: 8px 0; }
+.up { color: #6cc04a; }

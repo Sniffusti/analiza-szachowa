@@ -70,3 +70,18 @@ export function drawPaths(targets) {
     setTimeout(() => { p.style.strokeDasharray = ''; p.style.strokeDashoffset = ''; }, 1500);
   }
 }
+
+/** Przewija tylko najbliższy przewijalny kontener listy (nigdy całej strony – na telefonie strona nie skacze w dół). */
+export function scrollNearest(el) {
+  if (!el) return;
+  let p = el.parentElement;
+  while (p && p !== document.body && p !== document.documentElement) {
+    const oy = getComputedStyle(p).overflowY;
+    if ((oy === 'auto' || oy === 'scroll') && p.scrollHeight > p.clientHeight + 1) break;
+    p = p.parentElement;
+  }
+  if (!p || p === document.body || p === document.documentElement) return;
+  const er = el.getBoundingClientRect(), pr = p.getBoundingClientRect();
+  if (er.top < pr.top) p.scrollTop += er.top - pr.top - 4;
+  else if (er.bottom > pr.bottom) p.scrollTop += er.bottom - pr.bottom + 4;
+}

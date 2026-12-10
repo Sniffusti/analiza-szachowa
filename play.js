@@ -85,6 +85,7 @@ function view() {
   const shownPly = browsing ? G.viewPly : G.chess.history().length;
   const cr = coachOn() && A.S.settings?.badges !== false ? COACH.rev.get(shownPly) : null;
   const shapes = cr?.cls && cr.mine ? [{ orig: cr.to, customSvg: { html: A.badgeSvg(cr.cls) } }] : [];
+  if (!browsing && G.hint && G.hint.fen === G.chess.fen()) shapes.push({ orig: G.hint.uci.slice(0, 2), dest: G.hint.uci.slice(2, 4), brush: 'green' });
   A.S.train = {
     fen: browsing ? pos.fen : G.chess.fen(), lastMove: browsing ? pos.last : G.last, orientation: G.color === 'w' ? 'white' : 'black', hideEval: true, shapes, onMove: onUserMove,
     onKey, locked: browsing,
@@ -177,7 +178,7 @@ function renderMoveList() {
 const coachEng = new Engine('coach');
 const COACH = { cache: new Map(), chain: Promise.resolve(), rev: new Map(), gen: 0 };
 const coachAllowed = () => G.chess && ['bot', 'career', 'custom'].includes(G.mode);
-const coachOn = () => coachAllowed() && A.store.get('playCoach', true) !== false;
+const coachOn = () => coachAllowed() && !!G.coachOn;
 function coachEngineId() {
   const opts = [...($('review-engine')?.options || [])].map((o) => o.value);
   return opts.includes('stockfish') ? 'stockfish' : WASM_ID;
@@ -324,13 +325,14 @@ function resetChat(on) {
   if (on) addChat('', 'Czat z przeciwnikiem – bądź miły 🙂', false, true);
 }
 
-function beginGame({ mode, color, tc, oppName, oppAva, oppRating, myRating, event, elo, fen }) {
+function beginGame({ mode, color, tc, oppName, oppAva, oppRating, myRating, event, elo, fen, coach = false, coachGame = false }) {
   const [base, inc] = String(tc || '0').split('+').map(Number);
   Object.assign(G, {
     chess: new Chess(fen || undefined), color, on: true, mode, last: null, tc: String(tc || '0'), queue: [], pendingUci: null, viewPly: null,
     clocks: base ? { w: base * 60000, b: base * 60000 } : null, inc: (inc || 0) * 1000,
-    oppName, oppAva, oppRating, myRating, elo, tour: false, hard: false,
+    oppName, oppAva, oppRating, myRating, elo, tour: false, hard: false, coachOn: coach, coachGame, hint: null,
   });
+  $('play-hint').hidden = !coachGame;
   const me = A.profile().name || 'Ty';
   G.headers = { Event: event, White: color === 'w' ? me : oppName, Black: color === 'b' ? me : oppName, WhiteElo: color === 'w' ? myRating : oppRating, BlackElo: color === 'b' ? myRating : oppRating };
   $('play-setup').hidden = true; $('play-game').hidden = false; $('play-result').hidden = true;
@@ -345,7 +347,7 @@ function beginGame({ mode, color, tc, oppName, oppAva, oppRating, myRating, even
   if (coachOn() && G.chess.turn() === color) coachEval(G.chess.fen());
 }
 function afterMove() {
-  G.viewPly = null;
+  G.viewPly = null; G.hint = null;
   if (coachOn()) { const n = G.chess.history().length; coachMove(n); if (G.chess.turn() === G.color) coachEval(G.chess.fen()); }
   renderMoveList(); renderClocks(); view();
   const c = G.chess;
@@ -411,12 +413,15 @@ async function startBotGame(bot, opts = {}) {
   const color = opts.color || pickColor($('bot-color').value);
   const p = A.profile();
   const mode = opts.mode || 'bot';
+  const coachGame = !!opts.coachGame;
+  const coach = coachGame || (mode === 'bot' && !!$('bot-coach')?.checked);
   G.engOpts = await configureEngine(bot.elo);
-  G.lastSetup = { kind: mode, bot, color, tour: !!opts.tour, hard: !!opts.hard };
+  G.lastSetup = { kind: mode, bot, color, tour: !!opts.tour, hard: !!opts.hard, coachGame: !!opts.coachGame };
   beginGame({
     mode, color, tc: opts.tc ?? $('bot-tc').value, oppName: bot.name, oppAva: botAva(bot), oppRating: bot.elo, elo: bot.elo,
-    myRating: mode === 'career' ? p.career.rating : p.rating, event: mode === 'career' ? `Kariera: ${bot.name} (${bot.elo})` : `${bot.name} (${bot.elo})`,
-    fen: opts.fen,
+    myRating: mode === 'career' ? p.career.rating : p.rating,
+    event: coachGame ? `Trening z trenerem: ${bot.name} (${bot.elo})` : mode === 'career' ? `Kariera: ${bot.name} (${bot.elo})` : `${bot.name} (${bot.elo})`,
+    fen: opts.fen, coach, coachGame,
   });
   G.tour = !!opts.tour; G.hard = !!opts.hard;
   const tr = A.profile().career.tour;
@@ -439,7 +444,7 @@ async function endGame(res, reason) {
   const p = A.profile();
   let delta = 0, label = '';
   const elo = (mine, opp, k) => Math.round(k * (score - 1 / (1 + 10 ** ((opp - mine) / 400))));
-  if (G.mode === 'bot' || G.mode === 'custom') { delta = elo(p.rating, G.elo, 24); p.rating += delta; label = 'Ranking z botami'; }
+  if ((G.mode === 'bot' || G.mode === 'custom') && !G.coachGame) { delta = elo(p.rating, G.elo, 24); p.rating += delta; label = 'Ranking z botami'; }
   if (G.mode === 'career') {
     delta = elo(p.career.rating, G.elo, 40);
     if ((G.hard || G.tour) && delta > 0) delta = Math.round(delta * 1.5);   // trudniejszy rywal = więcej punktów za wygraną
@@ -479,7 +484,7 @@ async function endGame(res, reason) {
   games.unshift({ id: Date.now().toString(36), date: new Date().toISOString().slice(0, 10), mode: G.mode, white: G.headers.White, black: G.headers.Black, result, tc: G.tc, pgn: G.pgn, me: G.color });
   await idb.set('games', games.slice(0, 300));
   A.sound.play(res === 'win' ? 'Confirmation' : res === 'loss' ? 'Error' : 'GenericNotify');
-  for (const id of ['play-takeback', 'play-draw', 'play-resign']) $(id).hidden = true;
+  for (const id of ['play-takeback', 'play-draw', 'play-resign', 'play-hint']) $(id).hidden = true;
   showResult(res, reason, delta, label);
   renderClocks(); view();
 }
@@ -783,10 +788,18 @@ function startTourRound() {
 function setPlaySub(s) {
   if (!G.on) showSetup();
   for (const b of $('play-sub').children) b.classList.toggle('active', b.dataset.sub === s);
-  for (const id of ['bots', 'career', 'online', 'lichess', 'engine']) $('play-' + id + '-pane').hidden = id !== s;
+  for (const id of ['bots', 'coach', 'career', 'online', 'lichess', 'engine']) $('play-' + id + '-pane').hidden = id !== s;
+  if (s === 'coach') renderCoachSetup();
   if (s === 'career') renderCareer();
   if (s === 'online') renderOnlineRatings();
   A.store.set('playSub', s);
+}
+function renderCoachSetup() {
+  const sel = $('cg-bot');
+  if (!sel.options.length) {
+    sel.innerHTML = GROUPS.map(([g, a, z]) => `<optgroup label="${g}">${BOTS.slice(a, z).map((b) => `<option value="${BOTS.indexOf(b)}">${esc(b.name)} (${b.elo})</option>`).join('')}</optgroup>`).join('');
+    sel.value = String(A.store.get('coachBot', 4));
+  }
 }
 function renderOnlineRatings() {
   const r = A.profile().ratings;
@@ -815,6 +828,24 @@ export function initPlay(api) {
   $('play-sub').onclick = (e) => { const s = e.target.dataset.sub; if (s) setPlaySub(s); };
   $('bot-cats').onclick = (e) => { const b = e.target.closest('[data-bot]'); if (b) { selectedBot = BOTS[+b.dataset.bot]; A.store.set('bot', +b.dataset.bot); renderBots(); } };
   $('bot-start').onclick = () => startBotGame(selectedBot);
+  $('bot-coach').checked = A.store.get('botCoach', false);
+  $('bot-coach').onchange = () => A.store.set('botCoach', $('bot-coach').checked);
+  $('cg-start').onclick = () => {
+    const bot = BOTS[+$('cg-bot').value] || BOTS[4];
+    A.store.set('coachBot', +$('cg-bot').value);
+    startBotGame(bot, { coachGame: true, tc: '0', color: pickColor($('cg-color').value) });
+  };
+  $('play-hint').onclick = async () => {
+    if (!G.on || !G.coachGame || G.chess.turn() !== G.color) return;
+    const fen = G.chess.fen();
+    $('play-hint').disabled = true;
+    const ev = await coachEval(fen);
+    $('play-hint').disabled = false;
+    if (!ev?.best || G.chess.fen() !== fen) return;
+    G.hint = { fen, uci: ev.best };
+    A.toast('Podpowiedź: zielona strzałka pokazuje najlepszy ruch.');
+    view();
+  };
   $('career-start').onclick = () => {
     const c = A.profile().career, hard = $('career-diff').value === 'hard';
     const e = careerOpp(c.rating, hard);
@@ -859,7 +890,7 @@ export function initPlay(api) {
     renderMoveList(); view();
   };
   $('play-coach-btn').onclick = () => {
-    A.store.set('playCoach', !coachOn());
+    G.coachOn = !G.coachOn;
     if (coachOn()) { const n = G.chess.history().length; for (let p = Math.max(1, n - 1); p <= n; p++) coachMove(p); }
     renderMoveList(); view();
   };
@@ -872,7 +903,7 @@ export function initPlay(api) {
     if (r === 'rematch') {
       if (G.mode === 'online') { send({ t: 'rematch?' }); A.toast('Wysłano propozycję rewanżu.'); }
       else if (G.mode === 'lichess') lichessStart('ai');
-      else if (G.lastSetup) startBotGame(G.lastSetup.bot, { mode: G.lastSetup.kind, color: G.lastSetup.color === 'w' ? 'b' : 'w', tc: G.tc });
+      else if (G.lastSetup) startBotGame(G.lastSetup.bot, { mode: G.lastSetup.kind, color: G.lastSetup.color === 'w' ? 'b' : 'w', tc: G.tc, coachGame: G.lastSetup.coachGame });
     }
   });
   for (const b of document.querySelectorAll('[data-li]')) b.onclick = () => lichessStart(b.dataset.li);

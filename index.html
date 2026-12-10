@@ -298,6 +298,7 @@
           <div id="play-setup">
             <div class="seg" id="play-sub">
               <button data-sub="bots" class="active">Boty</button>
+              <button data-sub="coach">🎓 Z trenerem</button>
               <button data-sub="career">Kariera</button>
               <button data-sub="online">Online</button>
               <button data-sub="lichess">Lichess</button>
@@ -311,7 +312,19 @@
                 <select id="bot-color"><option value="r" selected>Losowy kolor</option><option value="w">Gram białymi</option><option value="b">Gram czarnymi</option></select>
                 <select id="bot-tc"><option value="0" selected>Bez zegara</option><option value="3+2">3 + 2</option><option value="5+0">5 min</option><option value="10+0">10 min</option><option value="15+10">15 + 10</option></select>
               </div>
+              <label class="check"><input type="checkbox" id="bot-coach"> 🎓 Dodaj trenera (ocena i komentarz do każdego ruchu)</label>
               <button class="btn primary big" id="bot-start">Graj z botem</button>
+            </div>
+
+            <div id="play-coach-pane" hidden>
+              <div class="cat-says"><img class="cat-ava" src="cat.png" alt=""><div class="bubble"><b>Partia treningowa z trenerem</b><br>
+                Grasz z wybranym kotkiem bez zegara, a ja po każdym ruchu mówię, czy był dobry, okej czy zły – i dlaczego.
+                Możesz cofać ruchy i prosić o podpowiedź 💡. Ta partia nie zmienia Twojego rankingu.</div></div>
+              <div class="row">
+                <label>Przeciwnik <select id="cg-bot"></select></label>
+                <select id="cg-color"><option value="r">Losowy kolor</option><option value="w" selected>Gram białymi</option><option value="b">Gram czarnymi</option></select>
+              </div>
+              <button class="btn primary big" id="cg-start">🎓 Graj z trenerem</button>
             </div>
 
             <div id="play-career-pane" hidden>
@@ -370,7 +383,7 @@
             <div class="sv-head"><div class="sec-title" id="play-title" style="font-size:17px"></div></div>
             <div class="clocks" id="play-clocks" hidden></div>
             <div class="play-result" id="play-result" hidden></div>
-            <div class="row"><button class="btn coach-btn" id="play-coach-btn" hidden>🎓 Trener</button><button class="btn" id="play-takeback">↶ Cofnij</button><button class="btn" id="play-draw">½ Remis</button><button class="btn" id="play-resign">⚑ Poddaj się</button></div>
+            <div class="row"><button class="btn coach-btn" id="play-coach-btn" hidden>🎓 Trener</button><button class="btn" id="play-hint" hidden>💡 Podpowiedź</button><button class="btn" id="play-takeback">↶ Cofnij</button><button class="btn" id="play-draw">½ Remis</button><button class="btn" id="play-resign">⚑ Poddaj się</button></div>
             <div class="play-coach" id="play-coach" hidden></div>
             <div class="moves" id="play-moves"></div>
             <div class="chat" id="play-chat" hidden>

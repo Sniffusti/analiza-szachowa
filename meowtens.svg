@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200">
+  <!-- Meowtens: szary kotek-trener z muszką i czapką absolwenta (własny projekt) -->
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="40%" r="65%"><stop offset="0" stop-color="#3b2f5c"/><stop offset="1" stop-color="#1d1730"/></radialGradient>
+  </defs>
+  <circle cx="100" cy="100" r="100" fill="url(#bg)"/>
+  <!-- tułów -->
+  <path d="M52 200c2-38 20-58 48-58s46 20 48 58z" fill="#8d93a6"/>
+  <path d="M78 200c2-26 10-40 22-40s20 14 22 40z" fill="#eef0f5"/>
+  <!-- muszka -->
+  <path d="M100 150l-20-10v20zM100 150l20-10v20z" fill="#9b6dff"/>
+  <circle cx="100" cy="150" r="5" fill="#7c4dff"/>
+  <!-- uszy -->
+  <path d="M46 92L40 34l42 26z" fill="#7d8396"/>
+  <path d="M154 92l6-58-42 26z" fill="#7d8396"/>
+  <path d="M52 80l-3-32 24 16z" fill="#f2a7b5"/>
+  <path d="M148 80l3-32-24 16z" fill="#f2a7b5"/>
+  <!-- głowa -->
+  <ellipse cx="100" cy="98" rx="58" ry="52" fill="#9aa0b3"/>
+  <!-- paski -->
+  <path d="M92 48c2 10 2 18 0 24M100 46v28M108 48c-2 10-2 18 0 24" stroke="#6f7588" stroke-width="5" stroke-linecap="round" fill="none"/>
+  <path d="M44 96h16M42 108h16M156 96h-16M158 108h-16" stroke="#6f7588" stroke-width="4" stroke-linecap="round"/>
+  <!-- pyszczek -->
+  <ellipse cx="100" cy="118" rx="26" ry="18" fill="#eef0f5"/>
+  <!-- oczy (półprzymknięte – zawadiacka mina) -->
+  <ellipse cx="76" cy="96" rx="14" ry="15" fill="#fff"/>
+  <ellipse cx="124" cy="96" rx="14" ry="15" fill="#fff"/>
+  <circle cx="78" cy="98" r="10" fill="#3fb6e8"/>
+  <circle cx="126" cy="98" r="10" fill="#3fb6e8"/>
+  <circle cx="79" cy="99" r="6" fill="#141018"/>
+  <circle cx="127" cy="99" r="6" fill="#141018"/>
+  <circle cx="82" cy="95" r="2.4" fill="#fff"/>
+  <circle cx="130" cy="95" r="2.4" fill="#fff"/>
+  <path d="M61 88c8-6 22-6 30-1" stroke="#9aa0b3" stroke-width="9" stroke-linecap="round" fill="none"/>
+  <path d="M109 87c8-5 22-5 30 1" stroke="#9aa0b3" stroke-width="9" stroke-linecap="round" fill="none"/>
+  <path d="M63 84c8-5 20-5 27 0M110 84c7-5 19-5 27 0" stroke="#4d5263" stroke-width="3" stroke-linecap="round" fill="none"/>
+  <!-- nos i uśmieszek -->
+  <path d="M94 110h12l-6 7z" fill="#e98aa0"/>
+  <path d="M100 117v4M100 121c-4 5-10 5-13 1M100 121c4 5 10 5 13 1" stroke="#4d5263" stroke-width="2.6" stroke-linecap="round" fill="none"/>
+  <!-- wąsy -->
+  <path d="M82 118l-30-4M82 123l-30 4M118 118l30-4M118 123l30 4" stroke="#fff" stroke-width="2" stroke-linecap="round" opacity=".85"/>
+  <!-- czapka absolwenta -->
+  <path d="M60 52l40-18 40 18-40 18z" fill="#2a2140"/>
+  <path d="M76 58v12c14 8 34 8 48 0V58l-24 11z" fill="#352a52"/>
+  <path d="M138 53v22" stroke="#ffcf5a" stroke-width="3"/>
+  <circle cx="138" cy="77" r="4" fill="#ffcf5a"/>
+</svg>

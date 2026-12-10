@@ -33,7 +33,14 @@ export const BOTS = [
   { name: 'Arcykot', elo: 2900, cat: 15, say: 'Najsilniejszy kot w okolicy. Spróbuj mnie pokonać!' },
 ];
 const GROUPS = [['Początkujący', 0, 4], ['Średniozaawansowany', 4, 8], ['Zaawansowany', 8, 12], ['Mistrz', 12, 16]];
-const botAva = (b) => `bots/cat-${b.cat}.png`;
+const botAva = (b) => b.ava || `bots/cat-${b.cat}.png`;
+// Meowtens – kot-trener (własna postać Shakkusti)
+const MEOW_LEVELS = [400, 700, 1000, 1300, 1600, 2000, 2400, 2900];
+const meowBot = (elo) => ({ name: 'Meowtens', elo, ava: 'meowtens.svg', say: 'Mrr… zagrajmy. Powiem Ci szczerze, co myślę o każdym ruchu.' });
+const pick = (a) => a[Math.floor(Math.random() * a.length)];
+function meowSays(html) {
+  return `<div class="cat-says meow"><img class="cat-ava" src="meowtens.svg" alt=""><div class="bubble"><b class="meow-name">Meowtens</b>${html}</div></div>`;
+}
 function botForElo(elo) { return BOTS.reduce((a, b) => (Math.abs(b.elo - elo) < Math.abs(a.elo - elo) ? b : a)); }
 const RANKS = [[0, 'Kociak'], [1000, 'Łowca myszy'], [1400, 'Kot podwórkowy'], [1800, 'Tygrys'], [2200, 'Lew'], [2600, 'Arcykot']];
 // Turnieje kariery: kilka rund z coraz silniejszymi rywalami, nagroda rankingowa za zdobyte punkty.
@@ -225,9 +232,38 @@ function moveIdea(mv, fenBefore) {
   return ideas.slice(0, 2).join(', ');
 }
 const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : s);
+const MEOW = {
+  brilliant: ['MRRRAU?! Kto Cię tego nauczył? Genialne!', 'Ojej, aż mi wąsy stanęły dęba. Genialna ofiara!', 'Tego się nie spodziewałem. Brawo, brawo, brawo!'],
+  great: ['Mrr, znalazłeś jedyny dobry ruch. Szacun.', 'Jedyny ruch, który trzymał pozycję – i go znalazłeś!', 'Ooo, to było trudne. Świetnie!'],
+  best: ['Idealnie. Dokładnie to bym zagrał.', 'Mrr, najlepszy ruch. Podoba mi się.', 'Czysto i precyzyjnie – jak kot na parapecie.'],
+  excellent: ['Bardzo dobrze! Prawie idealnie.', 'Mocny ruch, mrr.', 'Ładnie, ładnie.'],
+  good: ['Okej… ale stać Cię na więcej.', 'Może być. Tylko „może być”.', 'Nie psujesz, ale też nie zachwycasz.'],
+  book: ['Teoria! Widzę, że czytasz książki o debiutach.', 'Ruch z książki, mrr.', 'Klasyka debiutu.'],
+  inaccuracy: ['Hmm… to nie był najlepszy pomysł.', 'Mrr, trochę niedokładnie.', 'Nie tragedia, ale pozycja trochę się psuje.'],
+  mistake: ['Ojej. To był błąd.', 'Psst… coś tu przeoczyłeś.', 'Mrrr… nie tędy droga.'],
+  miss: ['Ach! Przegapiłeś okazję!', 'Była tu taktyka, a Ty ją przeoczyłeś…', 'Mrr, coś leżało na stole i tego nie wziąłeś.'],
+  blunder: ['MIAU! Co Ty zrobiłeś?!', 'Ojojoj… to boli. Poważny błąd.', 'Aż schowałem się pod kanapę. Podstawka!'],
+};
+const MEOW_OWN = {
+  good: ['Mój ruch. Twoja kolej, mrr.', 'Hmm, a co powiesz na to?', 'Zagrałem. Uważaj na swoje figury!', 'Mrr… myślę, że to dobry ruch.', 'Twoja kolej. Nie spiesz się.'],
+  strong: ['Mrr, to był mocny ruch. Uważaj!', 'Hehe, szykuję coś. Widzisz to?', 'Mój pazur już jest blisko Twojego króla…'],
+  bad: ['Ups… chyba się pomyliłem. Znajdziesz to?', 'Mrr… zostawiłem coś. Poszukaj!', 'Ojej, to nie był mój najlepszy ruch. Wykorzystaj to!'],
+};
 function coachText(r, mv, mine) {
   const idea = moveIdea(mv, mv.fenBefore);
   const better = r.bestSan ? ` Najlepsze było ${r.bestSan}.` : '';
+  if (!mine && G.vsMeow) {
+    if (['blunder', 'mistake', 'miss'].includes(r.cls)) return pick(MEOW_OWN.bad);
+    if (['brilliant', 'great'].includes(r.cls)) return pick(MEOW_OWN.strong);
+    return pick(MEOW_OWN.good);
+  }
+  if (mine && G.coachGame) {
+    const base = coachTextPlain(r, idea, better);
+    return `${pick(MEOW[r.cls] || MEOW.good)} ${base}`;
+  }
+  return coachTextPlain(r, idea, better, mine);
+}
+function coachTextPlain(r, idea, better, mine = true) {
   if (!mine) {
     if (['blunder', 'mistake', 'miss'].includes(r.cls)) return `Przeciwnik się pomylił! ${r.punishSan ? 'Poszukaj mocnej odpowiedzi – jest okazja, żeby to wykorzystać.' : 'Masz szansę przejąć inicjatywę.'}`;
     if (r.cls === 'brilliant' || r.cls === 'great') return 'Mocny ruch przeciwnika – uważaj, coś szykuje.';
@@ -281,7 +317,7 @@ function renderCoach() {
     if (r.mine) mineRev ||= { p, ...r }; else oppRev ||= { p, ...r };
   }
   let html;
-  if (!mineRev && !oppRev) html = `<b>Trener</b><div class="coach-text">${n ? 'Zagraj ruch – powiem Ci, czy był dobry.' : 'Powodzenia! Po każdym Twoim ruchu powiem, czy był dobry i dlaczego.'}</div>`;
+  if (!mineRev && !oppRev) html = `<div class="coach-text">${n ? 'Zagraj ruch – powiem Ci, czy był dobry.' : G.vsMeow ? 'Mrr, to ja – Meowtens. Zagrajmy! Po każdym Twoim ruchu powiem Ci szczerze, co o nim myślę.' : 'Powodzenia! Po każdym Twoim ruchu powiem, czy był dobry i dlaczego.'}</div>`;
   else {
     html = '';
     if (mineRev) {
@@ -293,7 +329,7 @@ function renderCoach() {
     }
     if (oppRev?.text && oppRev.p > (mineRev?.p ?? 0)) html += `<div class="coach-text coach-opp">${A.badgeHtml(oppRev.cls, 16)} ${esc(oppRev.text)}</div>`;
   }
-  box.innerHTML = A.catSays(html);
+  box.innerHTML = meowSays(html);
 }
 
 // ---------------------------------------------------------------- czat (online P2P i lichess)
@@ -414,9 +450,10 @@ async function startBotGame(bot, opts = {}) {
   const p = A.profile();
   const mode = opts.mode || 'bot';
   const coachGame = !!opts.coachGame;
+  G.vsMeow = !!opts.meow;
   const coach = coachGame || (mode === 'bot' && !!$('bot-coach')?.checked);
   G.engOpts = await configureEngine(bot.elo);
-  G.lastSetup = { kind: mode, bot, color, tour: !!opts.tour, hard: !!opts.hard, coachGame: !!opts.coachGame };
+  G.lastSetup = { kind: mode, bot, color, tour: !!opts.tour, hard: !!opts.hard, coachGame: !!opts.coachGame, meow: !!opts.meow };
   beginGame({
     mode, color, tc: opts.tc ?? $('bot-tc').value, oppName: bot.name, oppAva: botAva(bot), oppRating: bot.elo, elo: bot.elo,
     myRating: mode === 'career' ? p.career.rating : p.rating,
@@ -498,7 +535,7 @@ function showResult(res, reason, delta, label) {
     <div class="rc-title">${res === 'win' ? '🏆 ' : ''}${t}</div><div class="muted">${esc(reason)}</div>
     ${label ? `<div class="rc-rating"><b class="mono">${val}</b> <span class="${delta >= 0 ? 'up' : 'down'}">${delta >= 0 ? '+' : ''}${delta}</span><small>${esc(label)}</small></div>` : ''}
     ${G.tourInfo || ''}
-    ${A.catSays(say)}
+    ${G.coachGame ? meowSays(G.vsMeow ? (res === 'win' ? 'Mrrau… pokonałeś mnie! Jestem z Ciebie dumny. Przejrzyjmy, co poszło najlepiej.' : res === 'loss' ? 'Hehe, tym razem moje! Ale spokojnie – przejrzyjmy razem, gdzie partia się odwróciła.' : 'Remis! Dobra walka, mrr. Zobaczmy kluczowe momenty.') : say) : A.catSays(say)}
     ${G.tourNext ? '<button class="btn primary big" data-r="tour-next">Następna runda turnieju →</button>' : ''}
     <button class="btn ${G.tourNext ? '' : 'primary big'}" data-r="review">★ Przegląd partii</button>
     <div class="row"><button class="btn" data-r="new">${G.tour ? 'Do kariery' : 'Nowa partia'}</button>${G.tour ? '' : '<button class="btn" data-r="rematch">Rewanż</button>'}</div>
@@ -797,8 +834,10 @@ function setPlaySub(s) {
 function renderCoachSetup() {
   const sel = $('cg-bot');
   if (!sel.options.length) {
-    sel.innerHTML = GROUPS.map(([g, a, z]) => `<optgroup label="${g}">${BOTS.slice(a, z).map((b) => `<option value="${BOTS.indexOf(b)}">${esc(b.name)} (${b.elo})</option>`).join('')}</optgroup>`).join('');
-    sel.value = String(A.store.get('coachBot', 4));
+    sel.innerHTML = `<optgroup label="Zagraj z Meowtensem">${MEOW_LEVELS.map((e) => `<option value="m:${e}">Meowtens (${e})</option>`).join('')}</optgroup>`
+      + GROUPS.map(([g, a, z]) => `<optgroup label="${g}">${BOTS.slice(a, z).map((b) => `<option value="${BOTS.indexOf(b)}">${esc(b.name)} (${b.elo})</option>`).join('')}</optgroup>`).join('');
+    sel.value = String(A.store.get('coachBot', 'm:1000'));
+    if (!sel.value) sel.value = 'm:1000';
   }
 }
 function renderOnlineRatings() {
@@ -831,9 +870,10 @@ export function initPlay(api) {
   $('bot-coach').checked = A.store.get('botCoach', false);
   $('bot-coach').onchange = () => A.store.set('botCoach', $('bot-coach').checked);
   $('cg-start').onclick = () => {
-    const bot = BOTS[+$('cg-bot').value] || BOTS[4];
-    A.store.set('coachBot', +$('cg-bot').value);
-    startBotGame(bot, { coachGame: true, tc: '0', color: pickColor($('cg-color').value) });
+    const v = $('cg-bot').value;
+    A.store.set('coachBot', v);
+    const bot = v.startsWith('m:') ? meowBot(+v.slice(2)) : BOTS[+v] || BOTS[4];
+    startBotGame(bot, { coachGame: true, tc: '0', color: pickColor($('cg-color').value), meow: v.startsWith('m:') });
   };
   $('play-hint').onclick = async () => {
     if (!G.on || !G.coachGame || G.chess.turn() !== G.color) return;
@@ -903,7 +943,7 @@ export function initPlay(api) {
     if (r === 'rematch') {
       if (G.mode === 'online') { send({ t: 'rematch?' }); A.toast('Wysłano propozycję rewanżu.'); }
       else if (G.mode === 'lichess') lichessStart('ai');
-      else if (G.lastSetup) startBotGame(G.lastSetup.bot, { mode: G.lastSetup.kind, color: G.lastSetup.color === 'w' ? 'b' : 'w', tc: G.tc, coachGame: G.lastSetup.coachGame });
+      else if (G.lastSetup) startBotGame(G.lastSetup.bot, { mode: G.lastSetup.kind, color: G.lastSetup.color === 'w' ? 'b' : 'w', tc: G.tc, coachGame: G.lastSetup.coachGame, meow: G.lastSetup.meow });
     }
   });
   for (const b of document.querySelectorAll('[data-li]')) b.onclick = () => lichessStart(b.dataset.li);

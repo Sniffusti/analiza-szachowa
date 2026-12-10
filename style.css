@@ -1043,3 +1043,6 @@ body.coords-out .cg-wrap coords.files { left: 0 !important; bottom: -18px !impor
 .tu-sw { display: flex; flex-wrap: wrap; gap: 8px 22px; margin: 10px 0 4px; font-size: 13px; }
 .tu-trend { width: 100%; height: 80px; color: var(--text, #ddd); }
 @media (max-width: 700px) { .tu-skills { grid-template-columns: 1fr; justify-items: center; } .tu-skill-list { width: 100%; } }
+/* Meowtens */
+.cat-says.meow .cat-ava { border-radius: 50%; background: #241c3a; }
+.meow-name { display: block; font-size: 12px; letter-spacing: .04em; text-transform: uppercase; color: #b79bff; margin-bottom: 2px; }

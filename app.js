@@ -1974,6 +1974,9 @@ async function init() {
       curSans: () => { const sans = S.game.moves.map((m) => m.san); if (S.explore) { sans.length = S.explore.base; sans.push(...S.explore.moves.map((m) => m.san)); } return sans; },
     });
   } catch (e) { console.warn('Debiutusti niedostępne:', e); }
+  // Minigry szachowe
+  try { (await import('./minigames/minigames.js')).init({ S, sound, toast, store, catSays, icon }); }
+  catch (e) { console.warn('Minigry niedostępne:', e); }
   if (EX.loadFromHash()) { /* partia z udostępnionego linku */ } else if (!new URLSearchParams(location.search).get('join')) showTab('home');
 }
 init();

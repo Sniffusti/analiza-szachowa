@@ -822,7 +822,9 @@ async function renderTutorReport() {
   if (!user) { box.innerHTML = ''; return; }
   const cache = (await idb.get('tutor:' + site + ':' + user.toLowerCase())) || {};
   const speed = $('tu-speed').value;
-  const games = Object.values(cache).filter((g) => speed === 'all' || g.speed === speed).sort((a, b) => b.date.localeCompare(a.date));
+  const scope = $('tu-scope').value;
+  const allGames = Object.values(cache).filter((g) => speed === 'all' || g.speed === speed).sort((a, b) => b.date.localeCompare(a.date));
+  const games = scope === 'all' ? allGames : allGames.slice(0, +scope);
   if (!games.length) { box.innerHTML = '<p class="muted">Brak przeanalizowanych partii. Kliknij „Analizuj moje partie”.</p>'; return; }
   const n = games.length;
   const wins = games.filter((g) => g.res === 'win').length, draws = games.filter((g) => g.res === 'draw').length;
@@ -855,6 +857,48 @@ async function renderTutorReport() {
   })).sort((a, b) => b.n - a.n).slice(0, 14);
   const worstOp = [...opRows].filter((o) => o.n >= 3).sort((a, b) => (a.score + a.acc) - (b.score + b.acc))[0];
 
+  // profil umiejętności (jak Aimchess): 0–100 dla każdej dziedziny
+  const clamp = (x) => (x === null || isNaN(x) ? null : Math.max(0, Math.min(100, x)));
+  const accToSkill = (a) => (a === null ? null : clamp((a - 50) * 2)); // dokładność 50% → 0, 100% → 100
+  const tactErr = (per('blunder') + per('miss')) ;
+  const skills = [
+    ['Debiut', accToSkill(phaseAcc('open')), 'dokładność w pierwszych ~10 ruchach'],
+    ['Taktyka', clamp(100 * Math.exp(-tactErr / 2.2)), `${tactErr.toFixed(2)} poważnych błędów i przeoczeń na partię`],
+    ['Gra środkowa', accToSkill(phaseAcc('mid')), 'dokładność w grze środkowej'],
+    ['Końcówki', accToSkill(phaseAcc('end')), 'dokładność, gdy zostało mało figur'],
+    ['Wykorzystanie przewagi', wonPos.length >= 2 ? clamp(((wonPos.length - wasted) / wonPos.length) * 100) : null, `${wonPos.length - wasted}/${wonPos.length} wygranych pozycji zamienionych na zwycięstwo`],
+    ['Obrona', lostPos.length >= 2 ? clamp((saved / lostPos.length) * 100 * 2) : null, `${saved}/${lostPos.length} przegranych pozycji uratowanych`],
+    ['Czas', lowShare === null ? null : clamp(100 - lowShare * 1.4), lowShare === null ? 'brak danych o zegarze' : `${Math.round(lowShare)}% błędów w niedoczasie`],
+  ];
+  const known = skills.filter((s) => s[1] !== null);
+  const strongest = [...known].sort((a, b) => b[1] - a[1])[0];
+  const weakest = [...known].sort((a, b) => a[1] - b[1])[0];
+  const skillColor = (v) => (v >= 70 ? '#81b64c' : v >= 45 ? '#f7c631' : '#fa412d');
+  const radar = (() => {
+    const R = 80, cx = 110, cy = 100, N = skills.length;
+    const pt = (i, v) => { const a = -Math.PI / 2 + (i * 2 * Math.PI) / N; return [cx + Math.cos(a) * R * v / 100, cy + Math.sin(a) * R * v / 100]; };
+    const ring = (v) => skills.map((_, i) => pt(i, v).join(',')).join(' ');
+    const poly = skills.map((s, i) => pt(i, s[1] ?? 0).join(',')).join(' ');
+    const labels = skills.map((s, i) => { const [x, y] = pt(i, 122); return `<text x="${x}" y="${y}" text-anchor="middle" dominant-baseline="middle" font-size="9.5" fill="currentColor" opacity=".8">${esc(s[0].split(' ')[0])}</text>`; }).join('');
+    return `<svg class="tu-radar" viewBox="-24 -4 268 212">${[25, 50, 75, 100].map((v) => `<polygon points="${ring(v)}" fill="none" stroke="currentColor" stroke-opacity=".12"/>`).join('')}
+      ${skills.map((_, i) => `<line x1="${cx}" y1="${cy}" x2="${pt(i, 100)[0]}" y2="${pt(i, 100)[1]}" stroke="currentColor" stroke-opacity=".1"/>`).join('')}
+      <polygon points="${poly}" fill="#8b5cf655" stroke="#a78bfa" stroke-width="2"/>${labels}</svg>`;
+  })();
+  // trend dokładności (od najstarszej do najnowszej)
+  const trend = (() => {
+    const pts = [...games].reverse().map((g) => g.acc).filter((x) => x !== null);
+    if (pts.length < 3) return '';
+    const W = 300, H = 70, mn = Math.min(...pts) - 3, mx = Math.max(...pts) + 3;
+    const xy = pts.map((v, i) => [(i / (pts.length - 1)) * W, H - ((v - mn) / (mx - mn)) * H]);
+    const k = Math.max(3, Math.round(pts.length / 6));
+    const sm = pts.map((_, i) => avg(pts.slice(Math.max(0, i - k + 1), i + 1)));
+    const sxy = sm.map((v, i) => [(i / (pts.length - 1)) * W, H - ((v - mn) / (mx - mn)) * H]);
+    const half = Math.floor(pts.length / 2);
+    const d = avg(pts.slice(half)) - avg(pts.slice(0, half));
+    return `<h3>Trend dokładności</h3><div class="card"><svg class="tu-trend" viewBox="0 -4 ${W} ${H + 8}" preserveAspectRatio="none"><polyline points="${xy.map((p) => p.join(',')).join(' ')}" fill="none" stroke="currentColor" stroke-opacity=".25"/><polyline points="${sxy.map((p) => p.join(',')).join(' ')}" fill="none" stroke="#a78bfa" stroke-width="2.5"/></svg>
+      <div class="muted">${pts.length} partii, od najstarszej do najnowszej · druga połowa ${d >= 0 ? 'lepsza' : 'gorsza'} o ${Math.abs(d).toFixed(1)} pkt dokładności ${d >= 0 ? '📈' : '📉'}</div></div>`;
+  })();
+
   // plan
   const plan = [];
   const ph = { open: phaseAcc('open'), mid: phaseAcc('mid'), end: phaseAcc('end') };
@@ -877,6 +921,10 @@ async function renderTutorReport() {
       <div class="tu-card"><small>Ranking</small><b>${elos.length ? Math.round(avg(elos)) : '–'}</b><span>z partii: ~${C.estimateRating(accAll) ?? '–'}</span></div>
       <div class="tu-card"><small>Wynik</small><b>${pct(score(games))}</b><span>białe ${pct(score(byColor('w')))} · czarne ${pct(score(byColor('b')))}</span></div>
     </div>
+    <h3>Profil umiejętności</h3>
+    <div class="tu-skills">${radar}<div class="tu-skill-list">${skills.map(([name, v, why]) => `<div class="tu-skill"><div class="tu-skill-top"><span>${esc(name)}</span><b style="color:${v === null ? 'inherit' : skillColor(v)}">${v === null ? '–' : Math.round(v)}</b></div>${bar(v ?? 0, v === null ? '#555' : skillColor(v))}<small class="muted">${esc(why)}</small></div>`).join('')}</div></div>
+    ${strongest && weakest && strongest !== weakest ? `<div class="tu-sw"><span>💪 Najmocniejsza strona: <b>${esc(strongest[0])}</b></span><span>🎯 Do poprawy: <b>${esc(weakest[0])}</b></span></div>` : ''}
+    ${trend}
     <h3>Plan treningowy</h3>
     <div class="tu-plan">${plan.map(([t, theme]) => `<div class="tu-plan-row"><span>${esc(t)}</span>${theme ? `<button class="btn" data-theme="${theme}">Zadania: ${esc(THEME_PL[theme] || theme)}</button>` : ''}</div>`).join('')}
       <div class="tu-plan-row"><span>Twoje błędy z tych partii czekają jako zadania.</span><button class="btn primary" data-go="mistakes">Ćwicz moje błędy</button></div></div>
@@ -916,7 +964,7 @@ async function renderTutorReport() {
     </table>
     <h3>Ostatnie partie</h3>
     <div class="tu-games">${games.slice(0, 30).map((g) => `<div class="tu-game"><span class="res ${g.res}">${g.res === 'win' ? 'W' : g.res === 'loss' ? 'P' : 'R'}</span><span>${esc(g.white)} – ${esc(g.black)}</span><span class="muted">${esc(g.opening)}</span><span class="muted">${f1(g.acc)}</span>${g.link ? `<a href="${esc(g.link)}" target="_blank" rel="noopener">↗</a>` : '<span></span>'}</div>`).join('')}</div>
-    <p class="muted" style="margin-top:14px">Porównanie z innymi graczami o tym samym rankingu nie jest dostępne (lichess nie udostępnia tych danych publicznie). Wyniki dotyczą tempa: ${$('tu-speed').selectedOptions[0].textContent}.</p>`;
+    <p class="muted" style="margin-top:14px">Raport z ${games.length} z ${allGames.length} przeanalizowanych partii. Porównanie z innymi graczami o tym samym rankingu nie jest dostępne (lichess nie udostępnia tych danych publicznie). Wyniki dotyczą tempa: ${$('tu-speed').selectedOptions[0].textContent}.</p>`;
   for (const b of box.querySelectorAll('.tu-card b')) {
     const t = b.textContent; const v = parseFloat(t);
     if (!isNaN(v)) fx.countUp(b, v, t.includes('.') ? 1 : 0, { suffix: t.endsWith('%') ? '%' : '' });
@@ -991,7 +1039,8 @@ export function initTraining(api) {
   $('tu-user').value = A.store.get('tuUser', A.store.get('ccUser', '') || A.store.get('treeUser', ''));
   $('tu-site').value = A.store.get('tuSite', 'chesscom');
   $('tu-run').onclick = runTutor;
-  for (const id of ['tu-site', 'tu-user', 'tu-speed']) $(id).addEventListener('change', renderTutorReport);
+  for (const id of ['tu-site', 'tu-user', 'tu-speed', 'tu-scope']) $(id).addEventListener('change', renderTutorReport);
+  $('tu-count').value = A.store.get('tuCount', '20'); $('tu-count').onchange = () => A.store.set('tuCount', $('tu-count').value);
   $('tu-report').addEventListener('click', (e) => {
     const t = e.target.closest('[data-theme]')?.dataset.theme;
     if (t) { A.showTab('puzzles'); $('pz-theme').value = t; setSub('puzzles'); nextLichessPuzzle(); }

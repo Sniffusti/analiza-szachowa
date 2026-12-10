@@ -510,11 +510,11 @@
               <input id="tu-user" placeholder="nazwa użytkownika">
             </div>
             <div class="row">
-              <select id="tu-count"><option value="5">5 partii</option><option value="25">25 partii</option><option value="50" selected>50 partii</option><option value="100">100 partii</option><option value="200">200 partii</option><option value="all">Wszystkie</option></select>
+              <select id="tu-count" title="Ile partii pobrać i przeanalizować"><option value="20" selected>Ostatnie 20 partii</option><option value="50">Ostatnie 50 partii</option><option value="100">Ostatnie 100 partii</option><option value="200">Ostatnie 200 partii</option><option value="all">Wszystkie partie</option></select>
               <select id="tu-speed"><option value="all">Każde tempo</option><option value="bullet">Bullet</option><option value="blitz">Blitz</option><option value="rapid">Rapid</option><option value="classical">Klasyczne</option><option value="daily">Korespondencyjne</option></select>
               <label class="muted">Głębokość <input type="number" id="tu-depth" value="12" min="8" max="20" style="width:60px"></label>
             </div>
-            <div class="row"><button class="btn primary" id="tu-run">Analizuj moje partie</button></div>
+            <div class="row"><button class="btn primary" id="tu-run">Analizuj moje partie</button><label class="muted">Raport z: <select id="tu-scope"><option value="20">ostatnich 20</option><option value="100">ostatnich 100</option><option value="200">ostatnich 200</option><option value="all" selected>wszystkich przeanalizowanych</option></select></label></div>
             <div class="progress" id="tu-progress" hidden><div id="tu-bar"></div></div>
             <div class="muted" id="tu-status"></div>
             <div id="tu-report"></div>

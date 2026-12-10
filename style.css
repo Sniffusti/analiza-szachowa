@@ -1034,3 +1034,12 @@ body.coords-out .cg-wrap coords.files { left: 0 !important; bottom: -18px !impor
 @keyframes coachspin { to { transform: rotate(360deg); } }
 .coach-btn.on { background: #8b5cf633; border-color: #8b5cf6aa; }
 #play-moves .mv .badge { vertical-align: -2px; margin-right: 3px; }
+/* profil umiejętności w Trenerze */
+.tu-skills { display: grid; grid-template-columns: 240px 1fr; gap: 14px; align-items: center; }
+.tu-radar { width: 100%; max-width: 260px; color: var(--text, #ddd); }
+.tu-skill-list { display: grid; gap: 8px; }
+.tu-skill-top { display: flex; justify-content: space-between; font-size: 13px; }
+.tu-skill small { font-size: 11px; }
+.tu-sw { display: flex; flex-wrap: wrap; gap: 8px 22px; margin: 10px 0 4px; font-size: 13px; }
+.tu-trend { width: 100%; height: 80px; color: var(--text, #ddd); }
+@media (max-width: 700px) { .tu-skills { grid-template-columns: 1fr; justify-items: center; } .tu-skill-list { width: 100%; } }

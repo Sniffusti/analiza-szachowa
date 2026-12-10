@@ -1386,6 +1386,7 @@ function showTab(name) {
   onShowExtrasTab(name);
   onShowBaseTab(name);
   if (name !== 'home') fx.enter(document.querySelectorAll(`#tab-${name} > *`), { step: 30, dist: 6 });
+  window.dispatchEvent(new CustomEvent('tabshown', { detail: name }));
 }
 let HOME_API = null;
 document.querySelector('.tabs').onclick = (e) => { const b = e.target.closest('[data-tab]'); if (b) showTab(b.dataset.tab); };
@@ -1933,6 +1934,16 @@ async function init() {
   });
   renderReportSummary();
   render();
+  // moduły tylko lokalne (folder local/ – nigdy nie publikowany na GitHub Pages)
+  if (S.server) {
+    try {
+      const deb = await import('/local/debiutusti/debiutusti.js');
+      deb.init({
+        S, render, sound, toast, store, catSays, miniBoard, apiFetch, showTab, icon, curFen: () => curFen(),
+        curSans: () => { const sans = S.game.moves.map((m) => m.san); if (S.explore) { sans.length = S.explore.base; sans.push(...S.explore.moves.map((m) => m.san)); } return sans; },
+      });
+    } catch (e) { console.warn('Debiutusti niedostępne:', e); }
+  }
   if (EX.loadFromHash()) { /* partia z udostępnionego linku */ } else if (!new URLSearchParams(location.search).get('join')) showTab('home');
 }
 init();

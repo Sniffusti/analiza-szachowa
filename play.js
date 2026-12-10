@@ -1,7 +1,8 @@
 // Graj: boty-kotki, Kariera (rosnący ranking), własny ranking silnika, gra online (link dla znajomego
 // i matchmaking przez PeerJS – bez serwera), partie na lichess (Board API po zalogowaniu).
 import { Chess } from './vendor/chess.js';
-import { Engine } from './engine.js';
+import { Engine, WASM_ID } from './engine.js';
+import * as C from './classify.js';
 import { idb } from './store.js';
 import * as fx from './fx.js';
 import { materialHtml } from './material.js';
@@ -81,8 +82,11 @@ function view() {
   const live = G.on && G.mode !== 'review';
   const browsing = G.viewPly !== null && G.viewPly !== undefined && G.viewPly < G.chess.history().length;
   const pos = browsing ? positionAt(G.viewPly) : null;
+  const shownPly = browsing ? G.viewPly : G.chess.history().length;
+  const cr = coachOn() && A.S.settings?.badges !== false ? COACH.rev.get(shownPly) : null;
+  const shapes = cr?.cls && cr.mine ? [{ orig: cr.to, customSvg: { html: A.badgeSvg(cr.cls) } }] : [];
   A.S.train = {
-    fen: browsing ? pos.fen : G.chess.fen(), lastMove: browsing ? pos.last : G.last, orientation: G.color === 'w' ? 'white' : 'black', hideEval: true, shapes: [], onMove: onUserMove,
+    fen: browsing ? pos.fen : G.chess.fen(), lastMove: browsing ? pos.last : G.last, orientation: G.color === 'w' ? 'white' : 'black', hideEval: true, shapes, onMove: onUserMove,
     onKey, locked: browsing,
     players: G.headers,
     playerColor: live ? (G.color === 'w' ? 'white' : 'black') : undefined,
@@ -160,11 +164,137 @@ function renderMoveList() {
   const h = G.chess.history();
   let html = '';
   const cur = G.viewPly ?? h.length;
-  const cell = (i) => (h[i] ? `<span class="mv${i + 1 === cur ? ' cur' : ''}" data-ply="${i + 1}">${esc(h[i])}</span>` : '<span class="mv"></span>');
+  const glyph = (i) => { const r = coachOn() && COACH.rev.get(i + 1); return r?.cls && r.mine ? A.badgeHtml(r.cls, 14) : ''; };
+  const cell = (i) => (h[i] ? `<span class="mv${i + 1 === cur ? ' cur' : ''}" data-ply="${i + 1}">${glyph(i)}${esc(h[i])}</span>` : '<span class="mv"></span>');
   for (let i = 0; i < h.length; i += 2) html += `<div class="mrow"><span class="mno">${i / 2 + 1}.</span>${cell(i)}${cell(i + 1)}</div>`;
   $('play-moves').innerHTML = html;
   fx.scrollNearest($('play-moves').querySelector('.mv.cur') || $('play-moves').lastElementChild);
+  renderCoach();
 }
+
+// ---------------------------------------------------------------- trener w partii
+// Osobny silnik ocenia każdy ruch (Twój i przeciwnika), a kot-trener tłumaczy ocenę.
+const coachEng = new Engine('coach');
+const COACH = { cache: new Map(), chain: Promise.resolve(), rev: new Map(), gen: 0 };
+const coachAllowed = () => G.chess && ['bot', 'career', 'custom'].includes(G.mode);
+const coachOn = () => coachAllowed() && A.store.get('playCoach', true) !== false;
+function coachEngineId() {
+  const opts = [...($('review-engine')?.options || [])].map((o) => o.value);
+  return opts.includes('stockfish') ? 'stockfish' : WASM_ID;
+}
+/** Ocena pozycji dla trenera (kolejka – nie przerywa innych zleceń). */
+function coachEval(fen) {
+  if (COACH.cache.has(fen)) return COACH.cache.get(fen);
+  const p = (COACH.chain = COACH.chain.then(async () => {
+    const t = new Chess(fen);
+    if (t.isCheckmate()) return { cp: null, mate: 0, mateWinner: t.turn() === 'w' ? 'b' : 'w', pv: [], depth: 99 };
+    if (t.isDraw() || t.isStalemate()) return { cp: 0, mate: null, pv: [], depth: 99 };
+    const id = coachEngineId();
+    await coachEng.setEngine(id);
+    const res = await coachEng.analyse(fen, id === WASM_ID ? { multipv: 2, depth: 11 } : { multipv: 2, depth: 15 });
+    const [a, b] = res?.lines || [];
+    if (!a) return null;
+    return { cp: a.cp, mate: a.mate, pv: a.pv, best: res.bestmove || a.pv[0], depth: a.depth, second: b ? { cp: b.cp, mate: b.mate } : null };
+  }).catch(() => null));
+  COACH.cache.set(fen, p);
+  return p;
+}
+function coachReset() { COACH.rev.clear(); COACH.gen++; renderCoach(); }
+
+const PIECE_PL = { p: 'pionka', n: 'skoczka', b: 'gońca', r: 'wieżę', q: 'hetmana', k: 'króla' };
+/** Krótki opis „co robi ten ruch” – do pochwał przy dobrych ruchach. */
+function moveIdea(mv, fenBefore) {
+  const c = new Chess(fenBefore);
+  const m = c.move(mv.san);
+  const ideas = [];
+  if (m.san.includes('#')) return 'Mat!';
+  if (m.flags.includes('k') || m.flags.includes('q')) ideas.push('roszada chowa króla w bezpieczne miejsce');
+  if (m.promotion) ideas.push(`promujesz pionka na ${PIECE_PL[m.promotion]}`);
+  if (m.captured) ideas.push(`zbijasz ${PIECE_PL[m.captured]}`);
+  const backRank = m.color === 'w' ? '1' : '8';
+  if (['n', 'b'].includes(m.piece) && m.from[1] === backRank && !m.captured) ideas.push(`rozwijasz ${PIECE_PL[m.piece]} do gry`);
+  if (m.piece === 'p' && ['d4', 'e4', 'd5', 'e5', 'c4', 'c5'].includes(m.to) && !m.captured) ideas.push('walczysz o centrum');
+  if (m.san.includes('+')) ideas.push('dajesz szacha');
+  // atak na figurę przeciwnika
+  const opp = m.color === 'w' ? 'b' : 'w';
+  for (const row of c.board()) for (const p of row) {
+    if (!p || p.color !== opp || p.type === 'p' || p.type === 'k') continue;
+    if (c.attackers(p.square, m.color).includes(m.to) && C.VALUES[p.type] >= C.VALUES[m.piece] && !ideas.some((x) => x.startsWith('atakujesz'))) ideas.push(`atakujesz ${PIECE_PL[p.type]} na ${p.square}`);
+  }
+  return ideas.slice(0, 2).join(', ');
+}
+const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : s);
+function coachText(r, mv, mine) {
+  const idea = moveIdea(mv, mv.fenBefore);
+  const better = r.bestSan ? ` Najlepsze było ${r.bestSan}.` : '';
+  if (!mine) {
+    if (['blunder', 'mistake', 'miss'].includes(r.cls)) return `Przeciwnik się pomylił! ${r.punishSan ? 'Poszukaj mocnej odpowiedzi – jest okazja, żeby to wykorzystać.' : 'Masz szansę przejąć inicjatywę.'}`;
+    if (r.cls === 'brilliant' || r.cls === 'great') return 'Mocny ruch przeciwnika – uważaj, coś szykuje.';
+    return '';
+  }
+  switch (r.cls) {
+    case 'brilliant': return `Genialna ofiara! Oddajesz materiał, a i tak masz wyraźną przewagę. ${cap(idea)}${idea ? '.' : ''}`.trim();
+    case 'great': return `Świetnie! To był jedyny dobry ruch – inne wyraźnie psuły pozycję.${idea ? ' ' + cap(idea) + '.' : ''}`;
+    case 'best': return `Najlepszy ruch – dokładnie to, co zagrałby silnik.${idea ? ' ' + cap(idea) + '.' : ''}`;
+    case 'excellent': return `Bardzo dobry ruch, prawie tak dobry jak najlepszy.${idea ? ' ' + cap(idea) + '.' : ''}${better}`;
+    case 'good': return `Okej ruch – niczego nie psuje, ale było coś lepszego.${idea ? ' ' + cap(idea) + '.' : ''}${better}`;
+    case 'book': return `Ruch z teorii debiutu${r.text && r.text !== 'Znany ruch debiutowy.' ? ` (${r.text})` : ''}.${idea ? ' ' + cap(idea) + '.' : ''}`;
+    default: return r.text || 'Słabszy ruch.';
+  }
+}
+/** Ocenia ruch numer `ply` (1 = pierwszy) w bieżącej partii. */
+async function coachMove(ply) {
+  if (!coachOn()) return;
+  const gen = COACH.gen;
+  const hist = G.chess.history({ verbose: true });
+  const h = hist[ply - 1];
+  if (!h) return;
+  const mv = { san: h.san, uci: h.from + h.to + (h.promotion || ''), color: h.color, from: h.from, to: h.to, piece: h.piece, captured: h.captured, fenBefore: h.before, fenAfter: h.after };
+  const mine = h.color === G.color;
+  if (mine) { COACH.rev.set(ply, { pending: true, mine }); renderCoach(); }
+  const [before, after] = await Promise.all([coachEval(mv.fenBefore), coachEval(mv.fenAfter)]);
+  if (gen !== COACH.gen) return;
+  if (!before || !after) { COACH.rev.delete(ply); renderCoach(); return; }
+  const r = C.classifyGame({ moves: [mv] }, [before, after], A.S.openings || {})[0];
+  if (!r) return;
+  const pov = (ev) => C.formatEval(G.color === 'w' ? ev : { ...ev, cp: ev.cp == null ? ev.cp : -ev.cp, mate: ev.mate == null ? ev.mate : -ev.mate, mateWinner: ev.mateWinner });
+  COACH.rev.set(ply, { cls: r.cls, mine, text: coachText(r, mv, mine), ev: pov(after), to: h.to, bestLine: r.bestLine });
+  renderCoach(); renderMoveList(); view();
+}
+function renderCoach() {
+  const box = $('play-coach'), btn = $('play-coach-btn');
+  if (!box) return;
+  const allowed = coachAllowed();
+  btn.hidden = !allowed;
+  btn.classList.toggle('on', coachOn());
+  btn.textContent = coachOn() ? '🎓 Trener: wł.' : '🎓 Trener: wył.';
+  if (!coachOn()) { box.hidden = true; return; }
+  box.hidden = false;
+  const n = G.chess.history().length;
+  const at = G.viewPly ?? n;
+  // pokaż ocenę ostatniego ruchu do miejsca, które oglądasz: Twojego, a uwagę o ruchu przeciwnika – jeśli jest
+  let mineRev = null, oppRev = null;
+  for (let p = at; p >= 1 && (!mineRev || !oppRev) && p > at - 2; p--) {
+    const r = COACH.rev.get(p);
+    if (!r) continue;
+    if (r.mine) mineRev ||= { p, ...r }; else oppRev ||= { p, ...r };
+  }
+  let html;
+  if (!mineRev && !oppRev) html = `<b>Trener</b><div class="coach-text">${n ? 'Zagraj ruch – powiem Ci, czy był dobry.' : 'Powodzenia! Po każdym Twoim ruchu powiem, czy był dobry i dlaczego.'}</div>`;
+  else {
+    html = '';
+    if (mineRev) {
+      if (mineRev.pending) html += `<div class="coach-line"><span class="coach-wait"></span><b>Trener analizuje Twój ruch…</b></div>`;
+      else {
+        const k = C.CLASSES[mineRev.cls];
+        html += `<div class="coach-line">${A.badgeHtml(mineRev.cls, 22)}<b style="color:${k.color}">${esc(k.label)}</b><span class="coach-ev">${esc(mineRev.ev || '')}</span></div><div class="coach-text">${esc(mineRev.text)}</div>`;
+      }
+    }
+    if (oppRev?.text && oppRev.p > (mineRev?.p ?? 0)) html += `<div class="coach-text coach-opp">${A.badgeHtml(oppRev.cls, 16)} ${esc(oppRev.text)}</div>`;
+  }
+  box.innerHTML = A.catSays(html);
+}
+
 // ---------------------------------------------------------------- czat (online P2P i lichess)
 const CHAT = [];
 function addChat(who, text, mine, system) {
@@ -210,10 +340,13 @@ function beginGame({ mode, color, tc, oppName, oppAva, oppRating, myRating, even
   resetChat(mode === 'online' || mode === 'lichess');
   $('play-title').textContent = event;
   A.sound.play('GenericNotify');
+  coachReset();
   renderMoveList(); startTimer(); renderClocks(); view();
+  if (coachOn() && G.chess.turn() === color) coachEval(G.chess.fen());
 }
 function afterMove() {
   G.viewPly = null;
+  if (coachOn()) { const n = G.chess.history().length; coachMove(n); if (G.chess.turn() === G.color) coachEval(G.chess.fen()); }
   renderMoveList(); renderClocks(); view();
   const c = G.chess;
   if (c.isCheckmate()) return endGame(c.turn() === G.color ? 'loss' : 'win', 'Mat');
@@ -721,6 +854,13 @@ export function initPlay(api) {
     G.chess.undo(); if (G.chess.turn() !== G.color) G.chess.undo();
     const h = G.chess.history({ verbose: true }); const l = h[h.length - 1];
     G.last = l ? [l.from, l.to] : null;
+    const n = G.chess.history().length;
+    for (const k of [...COACH.rev.keys()]) if (k > n) COACH.rev.delete(k);
+    renderMoveList(); view();
+  };
+  $('play-coach-btn').onclick = () => {
+    A.store.set('playCoach', !coachOn());
+    if (coachOn()) { const n = G.chess.history().length; for (let p = Math.max(1, n - 1); p <= n; p++) coachMove(p); }
     renderMoveList(); view();
   };
   $('play-result').addEventListener('click', (e) => {

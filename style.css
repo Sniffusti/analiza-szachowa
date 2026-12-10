@@ -1023,3 +1023,14 @@ body.coords-out .cg-wrap coords.ranks { left: auto !important; right: -16px; top
 body.coords-out .cg-wrap coords.ranks coord { transform: none; display: flex; align-items: center; justify-content: center; }
 body.coords-out .cg-wrap coords.files { left: 0 !important; bottom: -18px !important; height: 14px; text-align: center; }
 @media (max-width: 1000px) { body.coords-in .board-wrap { width: calc(100vw - 16px - 24px) !important; margin: 0 auto; } }
+/* trener w partii */
+.play-coach .cat-says { margin: 6px 0; }
+.play-coach .bubble { min-height: 44px; }
+.coach-line { display: flex; align-items: center; gap: 7px; margin-bottom: 3px; }
+.coach-ev { margin-left: auto; font: 700 12px ui-monospace, monospace; opacity: .7; }
+.coach-text { font-size: 13px; line-height: 1.45; }
+.coach-opp { margin-top: 6px; padding-top: 6px; border-top: 1px solid #ffffff14; opacity: .85; display: flex; gap: 6px; align-items: flex-start; }
+.coach-wait { width: 14px; height: 14px; border-radius: 50%; border: 2px solid #ffffff33; border-top-color: var(--accent, #9b7bff); animation: coachspin .8s linear infinite; }
+@keyframes coachspin { to { transform: rotate(360deg); } }
+.coach-btn.on { background: #8b5cf633; border-color: #8b5cf6aa; }
+#play-moves .mv .badge { vertical-align: -2px; margin-right: 3px; }

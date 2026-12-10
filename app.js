@@ -1920,7 +1920,7 @@ async function init() {
   initHome(HOME_API);
   initProfile({ store, toast, sound, showTab });
   initPlay({
-    S, render, sound, toast, store, catSays, profile, saveProfile, lichessToken, lichessUser, avatarHtml, markActive, showTab, cg, pushRating,
+    S, render, sound, toast, store, catSays, profile, saveProfile, lichessToken, lichessUser, avatarHtml, markActive, showTab, cg, pushRating, badgeHtml, badgeSvg,
     reviewPgn: (pgn) => { loadPgnText(pgn, { review: true }); showTab('report'); },
   });
   const EX = initExtras({

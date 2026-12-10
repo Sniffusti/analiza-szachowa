@@ -1425,6 +1425,30 @@ function applyCoordsPos() {
   document.body.classList.toggle('coords-in', S.settings.coordsPos === 'in');
 }
 applyCoordsPos();
+// ---------- kopia konta (profil, postępy, kursy Debiutusti) ----------
+const SECRET = /token|oauth/i;
+$('btn-backup').onclick = async () => {
+  const ls = {};
+  for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k.startsWith('ca.') && !SECRET.test(k)) ls[k] = localStorage.getItem(k); }
+  const db = {};
+  for (const k of await idb.keys()) db[k] = await idb.get(k);
+  const data = { app: 'shakkusti', v: 1, saved: new Date().toISOString(), localStorage: ls, idb: db };
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' }));
+  a.download = `shakkusti-konto-${new Date().toISOString().slice(0, 10)}.json`; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  toast(`Zapisano kopię konta (${Object.keys(db).filter((k) => k.startsWith('deb:')).length} kursów Debiutusti).`);
+};
+$('backup-file').onchange = async (e) => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  let data;
+  try { data = JSON.parse(await f.text()); } catch { return toast('To nie jest plik kopii Shakkusti.'); }
+  if (data?.app !== 'shakkusti') return toast('To nie jest plik kopii Shakkusti.');
+  if (!confirm('Wczytać kopię konta? Profil, postępy i kursy z pliku zastąpią te same dane w tej przeglądarce (kursy, których nie ma w pliku, zostaną).')) return;
+  for (const [k, v] of Object.entries(data.localStorage || {})) if (k.startsWith('ca.') && !SECRET.test(k)) localStorage.setItem(k, v);
+  for (const [k, v] of Object.entries(data.idb || {})) await idb.set(k, v);
+  toast('Wczytano kopię konta – odświeżam…'); setTimeout(() => location.reload(), 900);
+};
 $('opt-coords-pos').onchange = () => { S.settings.coordsPos = $('opt-coords-pos').value; store.set('coordsPos', S.settings.coordsPos); applyCoordsPos(); };
 $('board-grid').onclick = (e) => {
   const b = e.target.closest('[data-board]'); if (!b) return;
@@ -1942,16 +1966,14 @@ async function init() {
   });
   renderReportSummary();
   render();
-  // moduły tylko lokalne (folder local/ – nigdy nie publikowany na GitHub Pages)
-  if (S.server) {
-    try {
-      const deb = await import('/local/debiutusti/debiutusti.js');
-      deb.init({
-        S, render, sound, toast, store, catSays, miniBoard, apiFetch, showTab, icon, curFen: () => curFen(),
-        curSans: () => { const sans = S.game.moves.map((m) => m.san); if (S.explore) { sans.length = S.explore.base; sans.push(...S.explore.moves.map((m) => m.san)); } return sans; },
-      });
-    } catch (e) { console.warn('Debiutusti niedostępne:', e); }
-  }
+  // Debiutusti – kursy debiutów (nauka i drille)
+  try {
+    const deb = await import('./debiutusti/debiutusti.js');
+    deb.init({
+      S, render, sound, toast, store, catSays, miniBoard, apiFetch, showTab, icon, curFen: () => curFen(),
+      curSans: () => { const sans = S.game.moves.map((m) => m.san); if (S.explore) { sans.length = S.explore.base; sans.push(...S.explore.moves.map((m) => m.san)); } return sans; },
+    });
+  } catch (e) { console.warn('Debiutusti niedostępne:', e); }
   if (EX.loadFromHash()) { /* partia z udostępnionego linku */ } else if (!new URLSearchParams(location.search).get('join')) showTab('home');
 }
 init();

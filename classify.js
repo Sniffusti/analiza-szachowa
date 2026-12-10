@@ -29,6 +29,9 @@ export const P = {
   exc: 1.5, good: 3.5, inacc: 9, mistake: 20,
   bookPlies: 10, bookLoss: 5,
   greatGap: 20, greatSecondMax: 55,
+  brilMinAfter: 62,   // !! tylko gdy po ofierze masz wyraźną przewagę (~+1.3 lub lepiej)
+  brilMaxBefore: 90,  // i nie wygrywałeś już i tak „wszystkim”
+  brilLoss: 1,        // ruch najlepszy albo praktycznie równy najlepszemu
   missWinB: 80, missWinA: 70, missLoss: 10,
   accK: 0.07, harmW: 0.5,
 };
@@ -225,17 +228,19 @@ export function classifyGame(game, evals, openings) {
     const prev = i > 0 ? game.moves[i - 1] : null;
     const obviousRecapture = !!(prev?.captured && mv.captured && prev.to === mv.to);
 
+    const sac = (isBest || loss < P.brilLoss) && !obviousRecapture ? sacrifice(mv, after, punish) : null;
+    const brilliant = !!sac && wpB < P.brilMaxBefore && wpA >= P.brilMinAfter && wpA >= wpB - 3;
     if (isBest || loss < P.bestTol) {
       r.cls = 'best';
-      // Świetny (!): jedyny dobry ruch – np. ten daje +4, a każdy inny najwyżej ~0.00 albo minus
+      // Świetny (!): jedyny dobry ruch – ten trzyma pozycję, a każdy inny wyraźnie ją psuje
       const second = before.second;
-      if (isBest && second && !obviousRecapture) {
+      if (isBest && second && !obviousRecapture && !obviousGrab(mv)) {
         const wpSecond = povWin(second, color);
-        if (wpB - wpSecond >= P.greatGap && wpSecond <= P.greatSecondMax && wpA >= 45) r.cls = 'great';
+        if (wpB - wpSecond >= P.greatGap && wpSecond <= P.greatSecondMax && wpA >= 50) r.cls = 'great';
       }
-      if (isSacrifice(mv, after) && wpA >= 45 && wpB < 97) r.cls = 'brilliant';
+      if (brilliant) r.cls = 'brilliant';
     } else if (loss < P.exc) {
-      r.cls = isSacrifice(mv, after) && wpA >= 50 && wpB < 97 ? 'brilliant' : 'excellent';
+      r.cls = brilliant ? 'brilliant' : 'excellent';
     } else if (loss < P.good) {
       r.cls = 'good';
     } else if (!punish && (bestMotif?.tactical || (wpB >= P.missWinB && wpA < P.missWinA && loss >= P.missLoss))) {
@@ -247,6 +252,8 @@ export function classifyGame(game, evals, openings) {
     } else if (loss < P.inacc) r.cls = 'inaccuracy';
     else if (loss < P.mistake) r.cls = 'mistake';
     else r.cls = 'blunder';
+    // podstawka figury lub mata, która realnie zmienia ocenę, to co najmniej błąd (?), a nie tylko „?!”
+    if (r.cls === 'inaccuracy' && punish && (punish.oppMate || punish.swing >= 3) && loss >= 6) r.cls = 'mistake';
 
     if (['inaccuracy', 'mistake', 'blunder'].includes(r.cls)) {
       if (punish) r.text = `Po ${r.punishSan ?? '…'} ${punish.text}.`;
@@ -259,20 +266,52 @@ export function classifyGame(game, evals, openings) {
   return out;
 }
 
-/** Poświęcenie: ruszona figura (≥ skoczek) stoi na polu bitym i przeciwnik może ją zabić z zyskiem. */
-function isSacrifice(mv, after) {
+/** Oczywiste zgarnięcie: bicie niebronionej figury albo bicie droższej figury tańszą – to nie „jedyny ruch”. */
+function obviousGrab(mv) {
+  if (!mv.captured || mv.captured === 'p') return false;
+  const before = new Chess(mv.fenBefore);
+  const opp = mv.color === 'w' ? 'b' : 'w';
+  return before.attackers(mv.to, opp).length === 0 || VALUES[mv.captured] > VALUES[mv.piece || before.get(mv.from)?.type];
+}
+
+/**
+ * Prawdziwa ofiara: po ruchu przeciwnik może LEGALNIE zabrać figurę (≥ skoczek) z czystym zyskiem ≥ 2,
+ * a ruch nie był zwykłą wymianą. Zwraca {square, piece, gain, accepted} albo null.
+ * `accepted` – najlepsza linia silnika naprawdę bierze materiał (ofiara przyjęta);
+ * bez tego liczymy tylko figury, które da się zabrać, ale silnik uznaje to za błąd (ofiara „zatruta”).
+ */
+function sacrifice(mv, after, punish) {
   const c = new Chess(mv.fenAfter);
-  const p = c.get(mv.to);
-  if (!p || p.type === 'p' || p.type === 'k') return false;
-  const opp = p.color === 'w' ? 'b' : 'w';
-  const low = lowestAttacker(c, mv.to, opp);
-  if (low === null) return false;
-  const captured = mv.captured ? VALUES[mv.captured] : 0;
-  const defended = c.attackers(mv.to, p.color).length > 0;
-  const loses = !defended ? VALUES[p.type] - captured : VALUES[p.type] - low - captured;
-  if (loses < 2) return false;
-  // pozycja po ruchu nadal dobra mimo straty materiału => prawdziwa ofiara
-  return true;
+  const me = mv.color, opp = me === 'w' ? 'b' : 'w';
+  const before = new Chess(mv.fenBefore);
+  const took = mv.captured ? VALUES[mv.captured] : 0;
+  const caps = c.moves({ verbose: true }).filter((m) => m.captured && m.captured !== 'p' && m.captured !== 'k');
+  let best = null;
+  for (const m of caps) {
+    const val = VALUES[m.captured];
+    if (val < 3) continue;
+    const defended = c.attackers(m.to, me).length > 0;
+    const capturer = VALUES[m.piece];
+    let gain = defended ? val - capturer : val;
+    if (m.to === mv.to) gain -= took; // za ruszoną figurę coś już wziąłeś
+    if (gain < 2) continue;
+    // figura wisiała już przed ruchem tak samo (i nie ona się ruszyła) – to nie ofiara z tego ruchu
+    if (m.to !== mv.to) {
+      const p0 = before.get(m.to);
+      if (p0 && p0.color === me && before.attackers(m.to, opp).length && !before.inCheck()) {
+        const d0 = before.attackers(m.to, me).length > 0;
+        const low0 = lowestAttacker(before, m.to, opp);
+        if (!d0 || (low0 !== null && low0 < VALUES[p0.type])) continue;
+      }
+    }
+    if (!best || gain > best.gain) best = { square: m.to, piece: m.captured, gain };
+  }
+  if (!best) return null;
+  // jeśli przeciwnik po prostu zabiera i wygrywa materiał, a ocena spada – to podstawka, nie ofiara;
+  // o tym decyduje ocena (wpA), tu tylko zaznaczamy, czy silnik ofiarę przyjmuje
+  const swing = after?.pv?.length ? materialSwing(mv.fenAfter, after.pv, opp, 8) : 0;
+  best.accepted = swing >= 2;
+  return best;
 }
 
 export function gameAccuracy(review, color, moves) {

@@ -121,6 +121,7 @@ const S = {
     coords: store.get('coords', true),
     arrow: store.get('arrow', true),
     kingSet: store.get('kingSet', ''),
+    coordsPos: store.get('coordsPos', 'auto'),
     badges: store.get('badges', true),
   },
 };
@@ -1401,6 +1402,7 @@ function renderSettings() {
     Object.keys(S.pieces).sort().map((s) => `<button data-king="${s}" class="${s === S.settings.kingSet ? 'on' : ''}" style="background-image:url('${pieceUrl(s, 'wK')}')" title="${s}"><span>${s}</span></button>`).join('');
   $('btn-arrow').classList.toggle('on', S.settings.arrow);
   $('opt-coords').checked = S.settings.coords;
+  $('opt-coords-pos').value = S.settings.coordsPos;
   $('opt-arrow').checked = S.settings.arrow;
   $('opt-badges').checked = S.settings.badges;
 }
@@ -1418,6 +1420,12 @@ function setArrow(on) {
   drawShapes();
 }
 $('btn-arrow').onclick = () => setArrow(!S.settings.arrow);
+function applyCoordsPos() {
+  document.body.classList.toggle('coords-out', S.settings.coordsPos === 'out');
+  document.body.classList.toggle('coords-in', S.settings.coordsPos === 'in');
+}
+applyCoordsPos();
+$('opt-coords-pos').onchange = () => { S.settings.coordsPos = $('opt-coords-pos').value; store.set('coordsPos', S.settings.coordsPos); applyCoordsPos(); };
 $('board-grid').onclick = (e) => {
   const b = e.target.closest('[data-board]'); if (!b) return;
   S.settings.board = b.dataset.board; store.set('board', b.dataset.board); applyBoard(); renderSettings();

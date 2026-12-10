@@ -952,13 +952,13 @@ body.board-max .tools .icon-btn:not(#btn-max):not(#btn-flip) { display: none; }
 @media (max-width: 1000px) { body.board-max .board-row { flex: 0 0 auto; } body.board-max #player-top { margin-top: auto; } body.board-max #player-bottom { margin-bottom: auto; } }
 /* telefon: opisy pól poza szachownicą (cyfry z prawej, litery pod spodem) */
 @media (max-width: 1000px) {
-  .board-wrap { width: calc(100vw - 16px - 24px - 14px) !important; margin: 0 14px 16px 0; overflow: visible; }
-  .cg-wrap coords { font: 600 11px/1 var(--mono) !important; }
-  .cg-wrap coords coord { color: var(--muted) !important; text-shadow: none !important; opacity: 1; }
-  .cg-wrap coords.ranks { left: auto !important; right: -13px; top: 0 !important; width: 10px; }
-  .cg-wrap coords.ranks coord { transform: none; display: flex; align-items: center; justify-content: center; }
-  .cg-wrap coords.files { left: 0 !important; bottom: -15px !important; height: 13px; text-align: center; }
-  body.board-max .board-wrap { width: calc(100vw - 14px) !important; margin: 0 14px 16px 0; }
+  body:not(.coords-in) .board-wrap { width: calc(100vw - 16px - 24px - 14px) !important; margin: 0 14px 16px 0; overflow: visible; }
+  body:not(.coords-in) .cg-wrap coords { font: 600 11px/1 var(--mono) !important; }
+  body:not(.coords-in) .cg-wrap coords coord { color: var(--muted) !important; text-shadow: none !important; opacity: 1; }
+  body:not(.coords-in) .cg-wrap coords.ranks { left: auto !important; right: -13px; top: 0 !important; width: 10px; }
+  body:not(.coords-in) .cg-wrap coords.ranks coord { transform: none; display: flex; align-items: center; justify-content: center; }
+  body:not(.coords-in) .cg-wrap coords.files { left: 0 !important; bottom: -15px !important; height: 13px; text-align: center; }
+  body.board-max:not(.coords-in) .board-wrap { width: calc(100vw - 14px) !important; margin: 0 14px 16px 0; }
 }
 /* pełny ekran na telefonie: sama kwadratowa plansza, ruchy przesunięciem palca */
 @media (max-width: 1000px) {
@@ -1014,3 +1014,12 @@ body.board-max .tools .icon-btn:not(#btn-max):not(#btn-flip) { display: none; }
 .storm-sum b { font-size: 18px; } .storm-sum small { color: var(--muted); font-size: 11px; }
 @media (max-width: 500px) { .storm-sum { grid-template-columns: repeat(2, 1fr); } }
 .pz-tile.t5 b { color: #5aa9ff; }
+
+/* ustawienie: współrzędne poza szachownicą (każdy rozmiar ekranu) */
+body.coords-out .board-wrap { overflow: visible; margin-right: 18px; margin-bottom: 20px; }
+body.coords-out .cg-wrap coords { font: 600 12px/1 var(--mono) !important; text-transform: none; }
+body.coords-out .cg-wrap coords coord { color: var(--muted) !important; text-shadow: none !important; opacity: 1; }
+body.coords-out .cg-wrap coords.ranks { left: auto !important; right: -16px; top: 0 !important; width: 12px; }
+body.coords-out .cg-wrap coords.ranks coord { transform: none; display: flex; align-items: center; justify-content: center; }
+body.coords-out .cg-wrap coords.files { left: 0 !important; bottom: -18px !important; height: 14px; text-align: center; }
+@media (max-width: 1000px) { body.coords-in .board-wrap { width: calc(100vw - 16px - 24px) !important; margin: 0 auto; } }

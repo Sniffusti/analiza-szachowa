@@ -32,7 +32,7 @@ export const P = {
   brilMinAfter: 62,   // !! tylko gdy po ofierze masz wyraźną przewagę (~+1.3 lub lepiej)
   brilMaxBefore: 90,  // i nie wygrywałeś już i tak „wszystkim”
   brilLoss: 1,        // ruch najlepszy albo praktycznie równy najlepszemu
-  missWinB: 80, missWinA: 70, missLoss: 10,
+  missWinB: 80, missWinA: 70, missLoss: 10, missMotifLoss: 5, missGift: 6,
   accK: 0.07, harmW: 0.5,
 };
 export function setParams(o) { Object.assign(P, o); }
@@ -89,12 +89,18 @@ export function playLine(fen, ucis, max = 99) {
 function materialSwing(fen, pv, color, plies = 6) {
   const start = new Chess(fen);
   const b0 = balance(start, color);
-  const { steps } = playLine(fen, pv, plies);
+  const { steps } = playLine(fen, pv, plies + 8);
   if (!steps.length) return 0;
-  // bierzemy najgorszy/najlepszy wynik po "spokojnych" punktach – po ruchu strony, która zaczyna linię, bez wiszącego odbicia
-  let n = steps.length;
-  // jeśli ostatni ruch linii był biciem, a odbicie się nie zmieściło – nie liczymy go
-  if (steps[n - 1].move.captured && n > 1) n--;
+  // liczymy materiał w „spokojnym” miejscu: jeśli w tym momencie trwa wymiana (kolejne bicia), dograj ją do końca
+  let n = Math.min(plies, steps.length);
+  while (n < steps.length && steps[n].move.captured) n++;
+  // linia kończy się biciem, a bita figura może zostać odbita – odbicia nie znamy, więc tego bicia nie liczymy
+  while (n > 0 && steps[n - 1].move.captured && n === steps.length) {
+    const c = new Chess(steps[n - 1].fen);
+    if (!c.attackers(steps[n - 1].move.to, c.turn()).length) break;
+    n--;
+  }
+  if (!n) return 0;
   return balance(new Chess(steps[n - 1].fen), color) - b0;
 }
 
@@ -153,8 +159,44 @@ export function describeMotif(fen, pv, ev) {
     tactical = true;
   } else if (c.inCheck()) parts.push('szach');
   const swing = materialSwing(fen, pv, color, 6);
-  if (swing >= 2) { parts.push(`wygrywa materiał (+${swing})`); tactical = true; }
-  return { text: parts.join(', '), tactical, swing };
+  if (swing >= 2) parts.push(`wygrywa materiał (+${swing})`);
+  // motyw taktyczny = mat albo realny zysk materiału w linii silnika (same „widełki” czy bicie pionka to za mało)
+  const mate = parts.some((p) => p.startsWith('mat w'));
+  tactical = mate || swing >= 2;
+  if (!tactical) return { text: '', tactical: false, swing };
+  return { text: parts.filter((p) => p !== 'szach').join(', '), tactical, swing };
+}
+
+/** Prosty opis charakteru ruchu (dla wyjaśnień przy słabszych ruchach). */
+function moveNature(fen, uci) {
+  const c = new Chess(fen);
+  let m;
+  try { m = c.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] }); } catch { return null; }
+  const ply = (+fen.split(' ')[5] - 1) * 2 + (fen.split(' ')[1] === 'b' ? 1 : 0);
+  const back = m.color === 'w' ? '1' : '8';
+  if (m.flags.includes('k') || m.flags.includes('q')) return { kind: 'castle', text: 'roszada i bezpieczny król' };
+  if (m.captured) return { kind: 'capture', text: `bicie ${NAMES[m.captured]} na ${m.to}` };
+  if (['n', 'b'].includes(m.piece) && m.from[1] === back) return { kind: 'develop', text: `rozwinięcie ${m.piece === 'n' ? 'skoczka' : 'gońca'} na ${m.to}` };
+  if (m.piece === 'p' && ['c', 'd', 'e', 'f'].includes(m.to[0]) && ply < 24) return { kind: 'center', text: 'walka o centrum' };
+  if (m.piece === 'p' && ['a', 'b', 'g', 'h'].includes(m.to[0])) return { kind: 'flank', text: 'ruch pionkiem na skrzydle' };
+  if (m.piece === 'k') return { kind: 'king', text: 'ruch królem' };
+  if (m.piece === 'q' && ply < 16) return { kind: 'earlyQueen', text: 'wczesny wypad hetmanem' };
+  return { kind: 'other', text: '' };
+}
+function slowMoveReason(fenBefore, uci, bestUci, bestSan) {
+  const me = moveNature(fenBefore, uci), best = bestUci ? moveNature(fenBefore, bestUci) : null;
+  const ply = (+fenBefore.split(' ')[5] - 1) * 2;
+  const opening = ply < 24;
+  const parts = [];
+  if (me?.kind === 'flank' && opening) parts.push('Powolny ruch pionkiem na skrzydle – w debiucie liczy się każde tempo.');
+  else if (me?.kind === 'earlyQueen') parts.push('Hetman wychodzi za wcześnie i może stać się celem ataków.');
+  else if (me?.kind === 'king' && opening) parts.push('Ruch królem w debiucie zwykle osłabia jego bezpieczeństwo.');
+  const b = bestSan ? ` (${bestSan})` : '';
+  if (best?.kind === 'develop') parts.push(`Lepiej było postawić na ${best.text}${b}.`);
+  else if (best?.kind === 'castle') parts.push(`Lepiej było zrobić roszadę i schować króla${b}.`);
+  else if (best?.kind === 'center') parts.push(`Lepiej było zawalczyć o centrum${b}.`);
+  else if (best?.kind === 'capture') parts.push(`Lepsze było ${best.text}${b}.`);
+  return { text: parts.join(' '), named: !!(best && ['develop', 'castle', 'center', 'capture'].includes(best.kind)) };
 }
 
 const epd = (fen) => fen.split(' ').slice(0, 4).join(' ');
@@ -227,6 +269,8 @@ export function classifyGame(game, evals, openings) {
     const bestMotif = !isBest && before.pv?.length ? describeMotif(mv.fenBefore, before.pv, before) : null;
     const prev = i > 0 ? game.moves[i - 1] : null;
     const obviousRecapture = !!(prev?.captured && mv.captured && prev.to === mv.to);
+    // „prezent” od przeciwnika: o ile jego poprzedni ruch poprawił Twoją szansę wygranej
+    const gift = prev && evals[i - 1] ? wpB - povWin(evals[i - 1], color) : 0;
 
     const sac = (isBest || loss < P.brilLoss) && !obviousRecapture ? sacrifice(mv, after, punish) : null;
     const brilliant = !!sac && wpB < P.brilMaxBefore && wpA >= P.brilMinAfter && wpA >= wpB - 3;
@@ -243,7 +287,11 @@ export function classifyGame(game, evals, openings) {
       r.cls = brilliant ? 'brilliant' : 'excellent';
     } else if (loss < P.good) {
       r.cls = 'good';
-    } else if (!punish && (bestMotif?.tactical || (wpB >= P.missWinB && wpA < P.missWinA && loss >= P.missLoss))) {
+    } else if (!punish && loss < P.mistake && gift >= P.missGift && loss >= gift * 0.6 && wpA >= wpB - gift - 3) {
+      // Przeoczenie: przeciwnik się pomylił, a Twój ruch oddał większość tej przewagi
+      r.cls = 'miss';
+      r.text = `Przeciwnik się pomylił (${prev.san}), a Ty tego nie wykorzystałeś – przewaga przepadła.${bestMotif?.text ? ` Lepsze było ${r.bestSan} (${bestMotif.text}).` : r.bestSan ? ` Lepsze było ${r.bestSan}.` : ''}`;
+    } else if (!punish && ((bestMotif?.tactical && loss >= P.missMotifLoss) || (wpB >= P.missWinB && wpA < P.missWinA && loss >= P.missLoss))) {
       // Przeoczenie: Twój ruch niczego nie oddaje, ale przegapiłeś motyw albo wygraną
       r.cls = 'miss';
       r.missWin = wpB >= P.missWinB && wpA < P.missWinA;
@@ -257,9 +305,10 @@ export function classifyGame(game, evals, openings) {
 
     if (['inaccuracy', 'mistake', 'blunder'].includes(r.cls)) {
       if (punish) r.text = `Po ${r.punishSan ?? '…'} ${punish.text}.`;
-      else r.text = 'Słabszy ruch – bez straty materiału, ale pozycja się pogarsza.';
+      const why = punish ? null : slowMoveReason(mv.fenBefore, mv.uci, before.best, r.bestSan);
+      if (!punish) r.text = why.text || 'Słabszy ruch – bez straty materiału, ale pozycja się pogarsza.';
       if (bestMotif?.text) r.text += ` Lepsze było ${r.bestSan} (${bestMotif.text}).`;
-      else if (r.bestSan) r.text += ` Lepsze było ${r.bestSan}.`;
+      else if (r.bestSan && !why?.named) r.text += ` Lepsze było ${r.bestSan}.`;
     }
     out.push(r);
   }

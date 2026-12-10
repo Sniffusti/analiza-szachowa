@@ -195,3 +195,27 @@
 .deb-chb.skipped .deb-ch-bar { background: #3a3f4b; color: #aab1bf; }
 .deb-chb.skipped .deb-ch-bar b { text-decoration: line-through; text-decoration-color: #ffffff55; }
 @media (max-width: 700px) { .deb-skip { position: static; transform: none; margin-top: 4px; } }
+/* ---- zarządzanie rozdziałami i lekcjami ---- */
+.deb-ch-tools { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); display: flex; gap: 4px; align-items: center; }
+.deb-ch-tools .deb-skip { position: static; transform: none; }
+.deb-skip.sq { width: 26px; height: 26px; padding: 0; display: grid; place-items: center; font-size: 13px; }
+.deb-ch-bar { padding-left: 150px; padding-right: 150px; }
+.deb-study-btns { display: flex; gap: 3px; opacity: 0; transition: opacity .15s; }
+.deb-study:hover .deb-study-btns, .deb-study.open .deb-study-btns { opacity: 1; }
+.deb-study-btns button { width: 22px; height: 22px; padding: 0; border-radius: 6px; border: 0; background: #ffffff22; color: #eafcff; font-size: 12px; cursor: pointer; }
+.deb-study-btns button:hover { background: #ffffff44; }
+.deb-move-row { width: min(420px, 100%); display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 10px; border-radius: 10px; background: var(--raise); border: 1px solid var(--deb-a2); font-size: 12.5px; }
+.deb-move-row select { flex: 1; min-width: 140px; width: auto; }
+.deb-add-ch { justify-self: center; padding: 9px 18px; border-radius: 12px; border: 1px dashed #39c7d988; background: none; color: #8fe3ee; font-weight: 700; cursor: pointer; }
+.deb-add-ch:hover { background: #39c7d914; }
+@media (max-width: 700px) {
+  .deb-ch-bar { padding: 9px 10px; }
+  .deb-ch-tools { position: static; transform: none; margin-top: 6px; justify-content: center; flex-wrap: wrap; }
+  .deb-study-btns { opacity: 1; }
+}
+.deb { container-type: inline-size; }
+@container (max-width: 620px) {
+  .deb-ch-bar { padding: 9px 10px; }
+  .deb-ch-tools { position: static; transform: none; margin-top: 6px; justify-content: center; flex-wrap: wrap; }
+  .deb-study-btns { opacity: 1; }
+}

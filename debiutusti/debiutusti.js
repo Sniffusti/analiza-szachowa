@@ -294,7 +294,20 @@ function renderNew() {
 }
 // ---- ścieżka nauki: rozdział → lekcje (do 4 wariantów) → kafelki: nauka/drill po 2 warianty + drill całej lekcji
 const LESSON = 4, PAIR = 2;
-function lessons(ch) { const out = []; for (let i = 0; i < ch.lines.length; i += LESSON) out.push(ch.lines.slice(i, i + LESSON)); return out; }
+/** Lekcje rozdziału: warianty oznaczone tym samym „les” tworzą jedną lekcję (po przeniesieniu/przesunięciu),
+ *  pozostałe są dzielone automatycznie po LESSON sztuk. */
+function lessons(ch) {
+  const out = []; let buf = [], cur = null;
+  const flush = () => { for (let i = 0; i < buf.length; i += LESSON) out.push(buf.slice(i, i + LESSON)); buf = []; };
+  for (const l of ch.lines) {
+    if (l.les) { flush(); if (cur && cur[0].les === l.les) cur.push(l); else { cur = [l]; out.push(cur); } }
+    else { cur = null; buf.push(l); }
+  }
+  flush();
+  return out;
+}
+/** Utrwala bieżący podział na lekcje (każda lekcja dostaje własny znacznik), żeby przesuwanie go nie psuło. */
+function pinLessons(ch) { for (const b of lessons(ch)) { const k = b[0].les || uid(); for (const l of b) l.les = k; } }
 function lessonTiles(lines) {
   const t = [];
   for (let i = 0; i < lines.length; i += PAIR) {
@@ -375,15 +388,26 @@ async function renderCourse() {
       const chTiles = tiles.filter((t) => t.ci === ci), chDone = chTiles.length && chTiles.every((t) => tileDone(c, t)), sk = isSkipped(c, ch);
       return `<div class="deb-chb ${open ? 'open' : ''} ${chDone ? 'done' : ''} ${sk ? 'skipped' : ''}" data-ch="${ch.id}">
         <div class="deb-ch-bar" data-a="toggle-ch"><small>ROZDZIAŁ ${ci + 1}${chDone ? ' ✓' : ''}${sk ? ' · POMINIĘTY' : ''}</small><b>${esc(ch.name)}</b>
-          ${V.edit ? '' : `<button class="deb-skip" data-a="skipch" title="${sk ? 'Przywróć rozdział do nauki' : 'Pomiń rozdział – nie liczy się do postępu, powtórek ani „Kontynuuj”'}">${sk ? '↺ Przywróć' : 'Pomiń ⤼'}</button>`}
-          ${V.edit ? `<span class="deb-ch-ed"><button class="icon-btn" data-a="addline" title="Nagraj nowy wariant w tym rozdziale">＋</button><button class="icon-btn" data-a="renc" title="Zmień nazwę">✎</button><button class="icon-btn" data-a="delc" title="Usuń rozdział">✕</button></span>` : ''}</div>
+          <span class="deb-ch-tools">
+            ${ci > 0 ? '<button class="deb-skip sq" data-a="cup" title="Przesuń rozdział wyżej">↑</button>' : ''}${ci < c.chapters.length - 1 ? '<button class="deb-skip sq" data-a="cdown" title="Przesuń rozdział niżej">↓</button>' : ''}
+            <button class="deb-skip sq" data-a="renc" title="Zmień nazwę rozdziału">✎</button>
+            ${V.edit ? '<button class="deb-skip sq" data-a="addline" title="Nagraj nowy wariant w tym rozdziale">＋</button><button class="deb-skip sq" data-a="delc" title="Usuń rozdział">✕</button>' : ''}
+            <button class="deb-skip" data-a="skipch" title="${sk ? 'Przywróć rozdział do nauki' : 'Pomiń rozdział – nie liczy się do postępu, powtórek ani „Kontynuuj”'}">${sk ? '↺ Przywróć' : 'Pomiń ⤼'}</button>
+          </span></div>
         ${open ? `<div class="deb-studies">${lessons(ch).map((ls, li) => {
-          const lt = chTiles.filter((t) => t.li === li), lDone = lt.every((t) => tileDone(c, t)), lOpen = V.openLesson === `${ci}:${li}`;
+          const lt = chTiles.filter((t) => t.li === li), lDone = lt.every((t) => tileDone(c, t)), lOpen = V.openLesson === `${ci}:${li}`, nL = lessons(ch).length;
+          const moving = V.moveLesson === `${ch.id}:${li}`;
           return `<div class="deb-study ${lDone ? 'done' : ''} ${lOpen ? 'open' : ''}" data-a="toggle-lesson" data-lesson="${ci}:${li}">
-              <span class="deb-study-tag">${SVG.learn} LEKCJA ${li + 1}</span><span class="deb-study-name">${esc(ls[0].name.replace(/^Główna: /, ''))}${ls.length > 1 ? ` <i>+${ls.length - 1}</i>` : ''}</span><span class="deb-study-st">${lDone ? '✓' : '–'}</span></div>
+              <span class="deb-study-tag">${SVG.learn} LEKCJA ${li + 1}</span><span class="deb-study-name">${esc(ls[0].name.replace(/^Główna: /, ''))}${ls.length > 1 ? ` <i>+${ls.length - 1}</i>` : ''}</span>
+              <span class="deb-study-btns">${li > 0 ? '<button data-a="lup" title="Przesuń lekcję wyżej">↑</button>' : ''}${li < nL - 1 ? '<button data-a="ldown" title="Przesuń lekcję niżej">↓</button>' : ''}<button data-a="lmove" title="Przenieś lekcję do innego rozdziału">⇄</button></span>
+              <span class="deb-study-st">${lDone ? '✓' : '–'}</span></div>
+            ${moving ? `<div class="deb-move-row" data-lesson="${ci}:${li}"><span>Przenieś lekcję ${li + 1} do:</span>
+              <select id="deb-move-to">${c.chapters.filter((x) => x !== ch).map((x) => `<option value="${x.id}">${esc(x.name)}</option>`).join('')}<option value="__new">＋ nowy rozdział…</option></select>
+              <button class="btn small primary" data-a="lmove-go">Przenieś</button><button class="btn small" data-a="lmove-x">Anuluj</button></div>` : ''}
             ${lOpen ? (V.edit ? `<div class="deb-lines">${ls.map((l) => lineRow(c, l)).join('')}</div>` : pathHtml(c, tiles, lt)) : ''}`;
-        }).join('')}</div>` : ''}
-      </div>`; }).join('') || '<p class="muted">Kurs jest pusty – dodaj warianty (menu ⋯).</p>'}</div>`;
+        }).join('') || `<p class="muted deb-small">Pusty rozdział – przenieś tu lekcję przyciskiem ⇄ albo <button class="btn small" data-a="addline">⏺ nagraj wariant</button> <button class="btn small" data-a="delc">Usuń rozdział</button></p>`}</div>` : ''}
+      </div>`; }).join('') || '<p class="muted">Kurs jest pusty – dodaj warianty (menu ⋯).</p>'}
+      <button class="deb-add-ch" data-a="newch">＋ Nowy rozdział</button></div>`;
   box.onclick = (e) => courseClick(e, c, tiles);
   $('deb-cover-file').onchange = async (e) => {
     const f = e.target.files[0]; if (!f) return;
@@ -419,6 +443,49 @@ async function courseClick(e, c, tiles) {
     case 'menu': V.menu = !V.menu; return renderCourse();
     case 'toggle-ch': V.openCh = V.openCh === chId ? '' : chId; V.openLesson = `${c.chapters.indexOf(ch)}:0`; return renderCourse();
     case 'toggle-lesson': { const k = e.target.closest('[data-lesson]').dataset.lesson; V.openLesson = V.openLesson === k ? '' : k; return renderCourse(); }
+    case 'newch': {
+      const n = prompt('Nazwa nowego rozdziału:', `Rozdział ${c.chapters.length + 1}`);
+      if (!n?.trim()) return;
+      const nc = { id: uid(), name: n.trim(), lines: [] };
+      c.chapters.push(nc); V.openCh = nc.id;
+      await saveCourse(c); return renderCourse();
+    }
+    case 'cup': case 'cdown': {
+      e.stopPropagation();
+      const i = c.chapters.indexOf(ch), j = i + (a === 'cup' ? -1 : 1);
+      if (j < 0 || j >= c.chapters.length) return;
+      [c.chapters[i], c.chapters[j]] = [c.chapters[j], c.chapters[i]];
+      await saveCourse(c); return renderCourse();
+    }
+    case 'lup': case 'ldown': {
+      e.stopPropagation();
+      const li = +e.target.closest('[data-lesson]').dataset.lesson.split(':')[1];
+      pinLessons(ch);
+      const blocks = lessons(ch), j = li + (a === 'lup' ? -1 : 1);
+      [blocks[li], blocks[j]] = [blocks[j], blocks[li]];
+      ch.lines = blocks.flat();
+      V.openLesson = `${c.chapters.indexOf(ch)}:${j}`;
+      await saveCourse(c); return renderCourse();
+    }
+    case 'lmove': { e.stopPropagation(); const li = e.target.closest('[data-lesson]').dataset.lesson.split(':')[1]; V.moveLesson = V.moveLesson === `${ch.id}:${li}` ? null : `${ch.id}:${li}`; return renderCourse(); }
+    case 'lmove-x': V.moveLesson = null; return renderCourse();
+    case 'lmove-go': {
+      const li = +e.target.closest('[data-lesson]').dataset.lesson.split(':')[1];
+      let target = c.chapters.find((x) => x.id === $('deb-move-to').value);
+      if (!target) {
+        const n = prompt('Nazwa nowego rozdziału:', `Rozdział ${c.chapters.length + 1}`);
+        if (!n?.trim()) return;
+        target = { id: uid(), name: n.trim(), lines: [] }; c.chapters.push(target);
+      }
+      pinLessons(ch); pinLessons(target);
+      const block = lessons(ch)[li];
+      ch.lines = ch.lines.filter((l) => !block.includes(l));
+      target.lines.push(...block);
+      V.moveLesson = null; V.openCh = target.id; V.openLesson = `${c.chapters.indexOf(target)}:${lessons(target).length - 1}`;
+      await saveCourse(c);
+      A.toast(`Przeniesiono lekcję (${block.length} war.) do „${target.name}”.`);
+      return renderCourse();
+    }
     case 'skipch': {
       e.stopPropagation();
       c.skip = c.skip || {};
@@ -440,7 +507,7 @@ async function courseClick(e, c, tiles) {
     case 'editmoves': case 'branch': { const real = c.chapters.flatMap((x) => x.lines).find((x) => x.id === lineId); return startRecord(c, { line: real, branch: a === 'branch' }); }
     case 'addline': e.stopPropagation(); return startRecord(c, { chId });
     case 'ren': { const n = prompt('Nowa nazwa wariantu:', line.name); if (n) { line.chapter.lines.find((x) => x.id === lineId).name = n.trim(); await saveCourse(c); renderCourse(); } return; }
-    case 'dell': if (confirm(`Usunąć wariant „${line.name}”?`)) { const chx = line.chapter; chx.lines = chx.lines.filter((x) => x.id !== lineId); delete c.prog[lineId]; c.chapters = c.chapters.filter((x) => x.lines.length); await saveCourse(c); renderCourse(); } return;
+    case 'dell': if (confirm(`Usunąć wariant „${line.name}”?`)) { const chx = line.chapter; chx.lines = chx.lines.filter((x) => x.id !== lineId); delete c.prog[lineId]; await saveCourse(c); renderCourse(); } return;
     case 'renc': { e.stopPropagation(); const n = prompt('Nowa nazwa rozdziału:', ch.name); if (n) { ch.name = n.trim(); await saveCourse(c); renderCourse(); } return; }
     case 'delc': if (confirm(`Usunąć rozdział „${ch.name}” z wszystkimi wariantami?`)) { for (const l of ch.lines) delete c.prog[l.id]; c.chapters = c.chapters.filter((x) => x.id !== chId); await saveCourse(c); renderCourse(); } return;
   }

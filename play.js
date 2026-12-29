@@ -108,6 +108,7 @@ function view() {
     onPremoveCancel: () => { G.queue = []; view(); },
   };
   A.render();
+  if (BLAST.key) updateBlast();
 }
 /** Po ruchu przeciwnika: wykonaj pierwszy zaplanowany premove (jeśli legalny), resztę zostaw w kolejce. */
 function runPremove() {
@@ -534,6 +535,49 @@ function boom(m) {
     box.appendChild(el);
     setTimeout(() => el.remove(), 750);
   }
+}
+// Podgląd wybuchu jak na chess.com: płomień = figura wyleci, tarcza = pionek obok przetrwa.
+const BLAST = { key: '', point: null, touch: false, raf: 0 };
+function clearBlast() {
+  BLAST.key = '';
+  for (const el of $('board').querySelectorAll('.blast')) el.remove();
+}
+function updateBlast() {
+  BLAST.raf = 0;
+  const from = A.cg.state.selected;
+  if (!isAtomic() || !G.on || !from || G.chess.turn() !== G.color || G.viewPly != null) return clearBlast();
+  let to = BLAST.point && A.cg.getKeyAtDomPos(BLAST.point);
+  const caps = G.chess.moves({ verbose: true }).filter((m) => m.from === from && m.captured);
+  let mv = caps.find((m) => m.to === to);
+  // dotyk bez przeciągania nie ma „najechania” – przy jednym możliwym biciu pokaż je od razu
+  if (!mv && BLAST.touch && (!to || to === from) && new Set(caps.map((m) => m.to)).size === 1) mv = caps[0];
+  if (!mv) return clearBlast();
+  to = mv.to;
+  const fen = G.chess.fen(), key = fen + from + to;
+  if (key === BLAST.key) return;
+  clearBlast();
+  BLAST.key = key;
+  const after = newChess(fen);
+  const done = after.move({ from, to, promotion: mv.promotion });
+  const put = (sq, cls) => {
+    const x = sq.charCodeAt(0) - 97, y = +sq[1] - 1, el = document.createElement('i');
+    el.className = 'blast ' + cls;
+    el.style.left = (G.color === 'w' ? x : 7 - x) * 12.5 + '%';
+    el.style.top = (G.color === 'w' ? 7 - y : y) * 12.5 + '%';
+    $('board').querySelector('cg-container').appendChild(el);
+  };
+  for (const sq of new Set([to, ...done.exploded])) if (sq !== from) put(sq, 'fire');
+  for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
+    const sq = String.fromCharCode(to.charCodeAt(0) + dx) + (+to[1] + dy);
+    if (/^[a-h][1-8]$/.test(sq) && sq !== to && after.get(sq)?.type === 'p') put(sq, 'safe');
+  }
+}
+function trackBlast(e) {
+  if (!isAtomic() || !G.on) { if (BLAST.key) clearBlast(); return; }
+  const t = e.touches?.[0] || e;
+  if (t.clientX !== undefined) BLAST.point = [t.clientX, t.clientY];
+  BLAST.touch = e.pointerType ? e.pointerType === 'touch' : !!e.touches;
+  BLAST.raf ||= requestAnimationFrame(updateBlast);
 }
 function startAtomic(bot, color, tc) {
   engine.stop();
@@ -1318,6 +1362,7 @@ export function initPlay(api) {
     endGame('loss', 'Poddanie');
   };
   $('play-draw').onclick = () => { if (G.on && G.mode === 'online') { if (NET.lost) return A.toast('Poczekaj, aż wróci połączenie.'); send({ t: 'draw?' }); A.toast('Zaproponowano remis.'); } else if (G.on) A.toast('Bot nie przyjmuje remisów 😺'); };
+  for (const t of ['pointermove', 'pointerdown', 'pointerup', 'touchmove']) document.addEventListener(t, trackBlast, { passive: true });
   $('play-ask').onclick = (e) => { const b = e.target.closest('[data-ask]'), a = NET.ask; if (b && a) { clearAsk(); a[b.dataset.ask](); } };
   window.addEventListener('pagehide', () => saveOnline(true));
   $('play-takeback').onclick = () => {

@@ -1053,6 +1053,9 @@ body.coords-out .cg-wrap coords.files { left: 0 !important; bottom: -18px !impor
 /* Atomic chess */
 .atomic-rules { margin: 8px 0 12px; padding-left: 18px; display: grid; gap: 6px; font-size: 13.5px; line-height: 1.45; }
 #play-atomic-pane .bot-hero { margin: 10px 0; }
+.blast { position: absolute; width: 12.5%; height: 12.5%; z-index: 10; pointer-events: none; background: no-repeat 10% 8% / 30%; }
+.blast.fire { background-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20viewBox%3D%270%200%2024%2024%27%3E%3Cpath%20d%3D%27M13%201c1%205-6%208-7%2014-.6%204%202%208%206%208s7-3%207-8c0-3-1.500-5-2.500-7-.3%202-1%203-2%203.500C15.500%208%2015%204%2013%201z%27%20fill%3D%27%23d3302f%27%20stroke%3D%27%23fff%27%20stroke-width%3D%271%27%2F%3E%3Cpath%20d%3D%27M12.300%2012c.3%202.500-2.800%203.700-2.800%206.500%200%201.700%201.200%203%202.700%203s2.800-1.200%202.800-3c0-2.500-2-3.500-2.700-6.500z%27%20fill%3D%27%23ffc94d%27%2F%3E%3C%2Fsvg%3E"); }
+.blast.safe { background-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20viewBox%3D%270%200%2024%2024%27%3E%3Cpath%20d%3D%27M12%201.500%2021%205v7c0%205-4%209-9%2010.700C7%2021%203%2017%203%2012V5z%27%20fill%3D%27%235b6470%27%20stroke%3D%27%23fff%27%20stroke-width%3D%271.300%27%2F%3E%3C%2Fsvg%3E"); }
 .boom { position: absolute; width: 12.5%; height: 12.5%; z-index: 12; pointer-events: none; border-radius: 50%; background: radial-gradient(circle, #fff 0%, #ffe066 30%, #ff7b00 55%, #d6000088 72%, #0000 78%); animation: boom .6s ease-out both; }
 .boom.center { animation-name: boom-big; }
 @keyframes boom { 0% { transform: scale(.3); opacity: 1; } 45% { transform: scale(1.25); opacity: .95; } 100% { transform: scale(1.5); opacity: 0; } }

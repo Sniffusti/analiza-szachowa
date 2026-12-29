@@ -64,7 +64,8 @@ export function categoryOf(tcStr) {
 const G = { chess: null, color: 'w', on: false, mode: null, clocks: null, timer: null, last: null, inc: 0 };
 
 // Zasady bieżącej partii: zwykłe szachy albo atomic.
-const newChess = (fen) => (G.mode === 'atomic' ? new AtomicChess(fen || undefined) : new Chess(fen || undefined));
+const isAtomic = () => G.variant === 'atomic';
+const newChess = (fen) => (isAtomic() ? new AtomicChess(fen || undefined) : new Chess(fen || undefined));
 
 // ---------------------------------------------------------------- wspólne
 /** Pozycja po `ply` półruchach (do przeglądania w trakcie partii). */
@@ -99,7 +100,7 @@ function view() {
   if (!browsing && G.hint && G.hint.fen === G.chess.fen()) shapes.push({ orig: G.hint.uci.slice(0, 2), dest: G.hint.uci.slice(2, 4), brush: 'green' });
   A.S.train = {
     fen: browsing ? pos.fen : G.chess.fen(), lastMove: browsing ? pos.last : G.last, orientation: G.color === 'w' ? 'white' : 'black', hideEval: true, shapes, onMove: onUserMove,
-    onKey, locked: browsing, rules: G.mode === 'atomic' ? newChess : undefined,
+    onKey, locked: browsing, rules: isAtomic() ? newChess : undefined,
     players: G.headers,
     playerColor: live ? (G.color === 'w' ? 'white' : 'black') : undefined,
     premoves: live && !browsing ? G.queue || [] : [],
@@ -365,9 +366,9 @@ function resetChat(on) {
   if (on) addChat('', 'Czat z przeciwnikiem – bądź miły 🙂', false, true);
 }
 
-function beginGame({ mode, color, tc, oppName, oppAva, oppRating, myRating, event, elo, fen, coach = false, coachGame = false }) {
+function beginGame({ mode, color, tc, oppName, oppAva, oppRating, myRating, event, elo, fen, coach = false, coachGame = false, variant = 'standard' }) {
   const [base, inc] = String(tc || '0').split('+').map(Number);
-  G.mode = mode;
+  G.mode = mode; G.variant = variant;
   Object.assign(G, {
     chess: newChess(fen), color, on: true, mode, last: null, tc: String(tc || '0'), queue: [], pendingUci: null, viewPly: null,
     clocks: base ? { w: base * 60000, b: base * 60000 } : null, inc: (inc || 0) * 1000,
@@ -532,7 +533,7 @@ function startAtomic(bot, color, tc) {
   engine.stop();
   G.engOpts = bot.opts;
   G.lastSetup = { kind: 'atomic', bot, color };
-  beginGame({ mode: 'atomic', color, tc, oppName: bot.name, oppAva: botAva(bot), event: `💥 Atomic: ${bot.name} (${bot.level.toLowerCase()})` });
+  beginGame({ mode: 'atomic', variant: 'atomic', color, tc, oppName: bot.name, oppAva: botAva(bot), event: `💥 Atomic: ${bot.name} (${bot.level.toLowerCase()})` });
   if (color === 'b') atomicMove();
 }
 function renderAtomic() {
@@ -551,7 +552,7 @@ async function endGame(res, reason) {
   clearInterval(G.timer);
   engine.stop();
   const result = res === 'draw' ? '1/2-1/2' : (res === 'win') === (G.color === 'w') ? '1-0' : '0-1';
-  const atomic = G.mode === 'atomic';
+  const atomic = isAtomic();
   G.pgn = atomic ? null : pgnOf(result);
   const score = res === 'win' ? 1 : res === 'draw' ? 0.5 : 0;
   const p = A.profile();
@@ -583,14 +584,14 @@ async function endGame(res, reason) {
     }
     p.career.best = Math.max(p.career.best, p.career.rating);
   }
-  if (G.mode === 'online') {
+  if (G.mode === 'online' && !atomic) {
     const cat = categoryOf(G.tc);
     if (p.ratings[cat] !== undefined) { delta = elo(p.ratings[cat], G.oppRating || 1200, 32); p.ratings[cat] += delta; label = `Ranking ${cat}`; }
   }
   p.games = (p.games || 0) + 1;
   if (G.mode === 'bot' || G.mode === 'custom') A.pushRating('bots', p.rating);
   if (G.mode === 'career') A.pushRating('career', p.career.rating);
-  if (G.mode === 'online' && p.ratings[categoryOf(G.tc)] !== undefined) A.pushRating(categoryOf(G.tc), p.ratings[categoryOf(G.tc)]);
+  if (G.mode === 'online' && !atomic && p.ratings[categoryOf(G.tc)] !== undefined) A.pushRating(categoryOf(G.tc), p.ratings[categoryOf(G.tc)]);
   A.markActive();
   A.saveProfile(p);
   // partii atomic nie zapisujemy – historia i przegląd zakładają zwykłe zasady
@@ -604,7 +605,7 @@ async function endGame(res, reason) {
 }
 function showResult(res, reason, delta, label) {
   const t = res === 'win' ? 'Wygrałeś!' : res === 'loss' ? 'Przegrałeś' : 'Remis';
-  const atomic = G.mode === 'atomic';
+  const atomic = isAtomic();
   const say = atomic ? (res === 'win' ? 'BUM! Świetna robota, saperze!' : res === 'loss' ? 'Ojej, wybuchło nie po tej stronie… Spróbuj jeszcze raz!' : 'Nikt nie wyleciał w powietrze. Remis!') : res === 'win' ? 'Świetna wygrana! Przejrzyjmy ją razem, ruch po ruchu.' : res === 'loss' ? 'Nie poddawaj się – zobaczmy, gdzie partia się odwróciła.' : 'Wyrównana walka! Sprawdźmy kluczowe momenty.';
   const p = A.profile();
   const val = G.mode === 'career' ? p.career.rating : G.mode === 'online' ? p.ratings[categoryOf(G.tc)] : p.rating;
@@ -623,7 +624,10 @@ function showResult(res, reason, delta, label) {
 
 // ---------------------------------------------------------------- online (PeerJS)
 const PREFIX = 'analiza-szachy-v1';
-const NET = { peer: null, conn: null, role: null };
+const NET = { peer: null, conn: null, role: null, variant: 'standard' };
+// Pokoje atomic mają osobne adresy – starsza wersja aplikacji nie dołączy do nich z niewłaściwymi zasadami.
+const netPrefix = () => (NET.variant === 'atomic' ? PREFIX + '-atomic' : PREFIX);
+const tcLabel = () => NET.tc.replace('+', ' + ') + (NET.variant === 'atomic' ? ' · 💥 atomic' : '');
 function loadPeer() {
   if (window.Peer) return Promise.resolve();
   return new Promise((res, rej) => { const s = document.createElement('script'); s.src = 'vendor/peerjs.min.js'; s.onload = res; s.onerror = rej; document.head.appendChild(s); });
@@ -658,14 +662,16 @@ function wire(conn, isHost) {
   conn.on('close', () => { if (G.on && G.mode === 'online') endGame('win', 'Przeciwnik opuścił partię'); netStatus('Połączenie zamknięte.'); });
   conn.send(hello());
 }
+/** Gospodarz pokoju losuje kolory i rozpoczyna partię u obu graczy. */
+function hostStart() {
+  const myColor = Math.random() < 0.5 ? 'w' : 'b';
+  send({ t: 'start', yourColor: myColor === 'w' ? 'b' : 'w', tc: NET.tc });
+  startOnline(myColor, NET.tc);
+}
 function onNet(m, isHost) {
   if (m.t === 'hello') {
     NET.opp = m;
-    if (isHost) {
-      const myColor = Math.random() < 0.5 ? 'w' : 'b';
-      send({ t: 'start', yourColor: myColor === 'w' ? 'b' : 'w', tc: NET.tc });
-      startOnline(myColor, NET.tc);
-    }
+    if (isHost) hostStart();
   } else if (m.t === 'start') {
     startOnline(m.yourColor, m.tc);
   } else if (m.t === 'move' && G.mode === 'online' && G.on) {
@@ -674,42 +680,46 @@ function onNet(m, isHost) {
     G.last = [mv.from, mv.to];
     A.sound.forSan(mv.san);
     afterMove();
+    boom(mv);
     runPremove();
   } else if (m.t === 'resign') endGame('win', 'Przeciwnik się poddał');
   else if (m.t === 'flag') endGame('win', 'Przeciwnikowi skończył się czas');
   else if (m.t === 'draw?') { if (confirm('Przeciwnik proponuje remis. Przyjąć?')) { send({ t: 'draw!' }); endGame('draw', 'Remis za zgodą'); } }
   else if (m.t === 'draw!') endGame('draw', 'Remis za zgodą');
   else if (m.t === 'chat') addChat(NET.opp?.name || 'Przeciwnik', m.text, false);
-  else if (m.t === 'rematch?') { if (confirm('Przeciwnik chce rewanżu. Grać?')) send(hello()); }
+  else if (m.t === 'rematch?') { if (confirm('Przeciwnik chce rewanżu. Grać?')) { if (isHost) hostStart(); else send(hello()); } }
 }
 function startOnline(color, tc) {
   const o = NET.opp || {};
   const p = A.profile();
-  beginGame({ mode: 'online', color, tc, oppName: o.name || 'Przeciwnik', oppAva: 'cat.png', oppRating: o.rating, myRating: p.ratings[categoryOf(tc)], event: `Online ${tc.replace('+', ' + ')} (${categoryOf(tc)})` });
+  const atomic = NET.variant === 'atomic';   // atomic online jest bez rankingu
+  beginGame({ mode: 'online', variant: NET.variant, color, tc, oppName: o.name || 'Przeciwnik', oppAva: 'cat.png', oppRating: atomic ? undefined : o.rating, myRating: atomic ? undefined : p.ratings[categoryOf(tc)], event: `${atomic ? '💥 Atomic online' : 'Online'} ${tc.replace('+', ' + ')} (${categoryOf(tc)})` });
 }
 async function hostFriend() {
   NET.tc = $('online-tc').value;
+  NET.variant = $('online-variant').value;
   netStatus('Tworzę pokój…');
   closeNet();
   try {
     await loadPeer();
-    const id = `${PREFIX}-g-${Math.random().toString(36).slice(2, 10)}`;
+    const room = Math.random().toString(36).slice(2, 10), id = `${netPrefix()}-g-${room}`;
     NET.peer = await openPeer(id);
-    const link = `${location.origin}${location.pathname}?join=${id.slice(PREFIX.length + 3)}&tc=${encodeURIComponent(NET.tc)}`;
+    const link = `${location.origin}${location.pathname}?join=${room}&tc=${encodeURIComponent(NET.tc)}${NET.variant === 'atomic' ? '&v=atomic' : ''}`;
     netStatus(`Wyślij ten link znajomemu – gra zacznie się, gdy go otworzy:<div class="link-box"><input class="mono" readonly value="${esc(link)}"><button class="btn" id="copy-link">Kopiuj</button></div><span class="muted">Strona musi być otwarta pod tym samym adresem (najlepiej wersja z internetu).</span>`);
     $('copy-link').onclick = async () => { try { await navigator.clipboard.writeText(link); A.toast('Skopiowano link.'); } catch { prompt('Skopiuj link:', link); } };
     NET.peer.on('connection', (conn) => conn.on('open', () => { netStatus('Znajomy dołączył!'); wire(conn, true); }));
   } catch (e) { netStatus('Nie udało się utworzyć pokoju: ' + esc(e.type || e.message)); }
 }
-async function joinFriend(short, tc) {
+async function joinFriend(short, tc, variant) {
   NET.tc = tc || '10+0';
+  NET.variant = variant === 'atomic' ? 'atomic' : 'standard';
   A.showTab('play'); setPlaySub('online');
   netStatus('Łączę z pokojem znajomego…');
   closeNet();
   try {
     await loadPeer();
     NET.peer = await openPeer();
-    const conn = await tryConnect(NET.peer, `${PREFIX}-g-${short}`, 8000);
+    const conn = await tryConnect(NET.peer, `${netPrefix()}-g-${short}`, 8000);
     if (!conn) return netStatus('Nie mogę połączyć – pokój nie istnieje albo znajomy zamknął stronę.');
     netStatus('Połączono!');
     wire(conn, false);
@@ -717,9 +727,10 @@ async function joinFriend(short, tc) {
 }
 async function matchmake() {
   NET.tc = $('online-tc').value;
+  NET.variant = $('online-variant').value;
   const key = NET.tc.replace('+', '-');
   closeNet();
-  netStatus(`Szukam przeciwnika ${NET.tc.replace('+', ' + ')}… <button class="btn" id="mm-cancel">Anuluj</button>`);
+  netStatus(`Szukam przeciwnika ${tcLabel()}… <button class="btn" id="mm-cancel">Anuluj</button>`);
   $('mm-cancel').onclick = () => { closeNet(); netStatus('Anulowano.'); };
   try {
     await loadPeer();
@@ -728,16 +739,16 @@ async function matchmake() {
     NET.peer = me;
     for (let k = 0; k < 6; k++) {
       if (NET.peer !== me) return;
-      const conn = await tryConnect(me, `${PREFIX}-lobby-${key}-${k}`, 2500);
+      const conn = await tryConnect(me, `${netPrefix()}-lobby-${key}-${k}`, 2500);
       if (conn) { netStatus('Znaleziono przeciwnika!'); wire(conn, false); return; }
     }
     // 2) nikt nie czeka – zajmij wolne miejsce w poczekalni i czekaj
     me.destroy();
     for (let k = 0; k < 6; k++) {
       try {
-        const host = await openPeer(`${PREFIX}-lobby-${key}-${k}`);
+        const host = await openPeer(`${netPrefix()}-lobby-${key}-${k}`);
         NET.peer = host;
-        netStatus(`Czekam na przeciwnika ${NET.tc.replace('+', ' + ')}… (możesz też wysłać komuś link) <button class="btn" id="mm-cancel">Anuluj</button>`);
+        netStatus(`Czekam na przeciwnika ${tcLabel()}… (możesz też wysłać komuś link) <button class="btn" id="mm-cancel">Anuluj</button>`);
         $('mm-cancel').onclick = () => { closeNet(); netStatus('Anulowano.'); };
         host.on('connection', (conn) => {
           if (NET.conn) { conn.on('open', () => conn.close()); return; }
@@ -992,6 +1003,7 @@ export function initPlay(api) {
   $('play-start').onclick = () => { const elo = +$('play-elo').value; startBotGame({ ...botForElo(elo), name: `Stockfish ${elo}`, elo }, { mode: 'custom', color: pickColor($('play-color').value), tc: $('play-tc').value }); };
   $('atomic-bots').onclick = (e) => { const b = e.target.closest('[data-abot]'); if (b) { A.store.set('atomicBot', +b.dataset.abot); renderAtomic(); } };
   $('atomic-start').onclick = () => startAtomic(renderAtomic(), pickColor($('atomic-color').value), $('atomic-tc').value);
+  $('atomic-online').onclick = () => { setPlaySub('online'); $('online-variant').value = 'atomic'; };
   $('online-friend').onclick = hostFriend;
   $('online-seek').onclick = matchmake;
   $('play-resign').onclick = async () => {
@@ -1033,7 +1045,7 @@ export function initPlay(api) {
   renderBots();
   setPlaySub(A.store.get('playSub', 'bots'));
   const q = new URLSearchParams(location.search);
-  if (q.get('join')) { const j = q.get('join'), tc = q.get('tc'); history.replaceState(null, '', location.pathname); joinFriend(j, tc); }
+  if (q.get('join')) { const j = q.get('join'), tc = q.get('tc'), v = q.get('v'); history.replaceState(null, '', location.pathname); joinFriend(j, tc, v); }
 }
 /** „Graj od tej pozycji”: gracz prowadzi stronę, która jest na ruchu, przeciwnik = wybrany bot. */
 export function playFromFen(fen) {
@@ -1043,7 +1055,7 @@ export function playFromFen(fen) {
   A.showTab('play'); setPlaySub('bots');
   startBotGame(selectedBot, { color: c.turn(), tc: '0', fen });
 }
-export function quickPlay(tc) { A.showTab('play'); setPlaySub('online'); $('online-tc').value = tc; matchmake(); }
+export function quickPlay(tc) { A.showTab('play'); setPlaySub('online'); $('online-tc').value = tc; $('online-variant').value = 'standard'; matchmake(); }
 export function playBots() { A.showTab('play'); setPlaySub('bots'); }
 export function playCareer() { A.showTab('play'); setPlaySub('career'); }
 export function playAtomic() { A.showTab('play'); setPlaySub('atomic'); }

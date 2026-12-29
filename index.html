@@ -341,6 +341,7 @@
               <div class="card">
                 <div class="pz-stats" id="online-ratings"></div>
                 <div class="row">
+                  <select id="online-variant" title="Zasady gry"><option value="standard" selected>Zwykłe szachy</option><option value="atomic">💥 Atomic</option></select>
                   <select id="online-tc">
                     <option value="1+0">1 min · bullet</option><option value="2+1">2 + 1 · bullet</option>
                     <option value="3+0">3 min · blitz</option><option value="3+2">3 + 2 · blitz</option><option value="5+0">5 min · blitz</option>
@@ -351,7 +352,7 @@
                 <button class="btn big" id="online-friend">Zaproś znajomego (link)</button>
                 <div class="muted" id="online-status"></div>
               </div>
-              <p class="muted">Gra online łączy dwie przeglądarki bezpośrednio (PeerJS). „Szukaj przeciwnika” znajduje innych graczy tej aplikacji, którzy w tej chwili szukają partii w tym samym tempie. Rankingi bullet / blitz / rapid liczą się z tych partii.</p>
+              <p class="muted">Gra online łączy dwie przeglądarki bezpośrednio (PeerJS). „Szukaj przeciwnika” znajduje innych graczy tej aplikacji, którzy w tej chwili szukają partii w tym samym tempie. Rankingi bullet / blitz / rapid liczą się z tych partii (atomic jest bez rankingu).</p>
             </div>
 
             <div id="play-engine-pane" hidden>
@@ -382,6 +383,7 @@
                   <select id="atomic-tc"><option value="0" selected>Bez zegara</option><option value="3+2">3 + 2</option><option value="5+0">5 min</option><option value="10+0">10 min</option><option value="15+10">15 + 10</option></select>
                 </div>
                 <button class="btn primary big" id="atomic-start">💥 Graj w atomic</button>
+                <button class="btn big" id="atomic-online">Graj online ze znajomym</button>
               </div>
               <p class="muted">Partie atomic nie zmieniają rankingu i nie trafiają do historii, bo Stockfish i przegląd partii nie znają tych zasad.</p>
             </div>

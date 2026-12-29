@@ -1922,6 +1922,7 @@ async function init() {
   };
   initHome(HOME_API);
   initProfile({ store, toast, sound, showTab });
+  const joining = new URLSearchParams(location.search).has('join');   // initPlay usuwa ?join z adresu
   initPlay({
     S, render, sound, toast, store, catSays, profile, saveProfile, lichessToken, lichessUser, avatarHtml, markActive, showTab, cg, pushRating, badgeHtml, badgeSvg,
     reviewPgn: (pgn) => { loadPgnText(pgn, { review: true }); showTab('report'); },
@@ -1980,7 +1981,7 @@ async function init() {
   // Minigry szachowe
   try { (await import('./minigames/minigames.js')).init({ S, sound, toast, store, catSays, icon }); }
   catch (e) { console.warn('Minigry niedostępne:', e); }
-  if (EX.loadFromHash()) { /* partia z udostępnionego linku */ } else if (!new URLSearchParams(location.search).get('join')) showTab('home');
+  if (EX.loadFromHash()) { /* partia z udostępnionego linku */ } else if (!joining) showTab('home');
 }
 init();
 

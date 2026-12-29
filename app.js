@@ -15,7 +15,7 @@ import { initTraining, onShowTab, addMistakesFromReview, drills, openPuzzles, re
 import { initHome, renderHome, miniBoard, renderRatings } from './home.js';
 import { renderProfilePage } from './profilepage.js';
 import { initStudy, onShowStudyTab, catSays, setStudySub } from './study.js';
-import { initPlay, onShowPlayTab, quickPlay, playBots, playCareer, playFriend, playAtomic, playFromFen } from './play.js';
+import { initPlay, onShowPlayTab, quickPlay, playBots, playCareer, playFriend, playAtomic, playFromFen, openOnline } from './play.js';
 import { initProfile, profile, saveProfile, lichessToken, lichessUser, avatarHtml, markActive, streak, pushRating, ratingHistory } from './profile.js';
 
 // ---------- narzędzia ----------
@@ -1922,7 +1922,6 @@ async function init() {
   };
   initHome(HOME_API);
   initProfile({ store, toast, sound, showTab });
-  const joining = new URLSearchParams(location.search).has('join');   // initPlay usuwa ?join z adresu
   initPlay({
     S, render, sound, toast, store, catSays, profile, saveProfile, lichessToken, lichessUser, avatarHtml, markActive, showTab, cg, pushRating, badgeHtml, badgeSvg,
     reviewPgn: (pgn) => { loadPgnText(pgn, { review: true }); showTab('report'); },
@@ -1981,7 +1980,7 @@ async function init() {
   // Minigry szachowe
   try { (await import('./minigames/minigames.js')).init({ S, sound, toast, store, catSays, icon }); }
   catch (e) { console.warn('Minigry niedostępne:', e); }
-  if (EX.loadFromHash()) { /* partia z udostępnionego linku */ } else if (!joining) showTab('home');
+  if (EX.loadFromHash()) { /* partia z udostępnionego linku */ } else if (!openOnline()) showTab('home');
 }
 init();
 

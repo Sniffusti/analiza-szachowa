@@ -421,6 +421,9 @@ cg-board square.check { background: radial-gradient(ellipse at center, rgba(255,
 .clock.run { border-color: var(--accent); background: var(--tint-purple); }
 .clock.me.run b { color: #fff; }
 .play-result { margin: 10px 0; }
+.net-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin: 10px 0; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line-strong); background: var(--panel2); }
+.net-bar[hidden] { display: none; }
+.net-bar.lost { border-color: #d9a441; }
 .result-card { border: 1px solid var(--line-strong); border-radius: 14px; background: var(--panel2); padding: 16px; text-align: center; }
 .rc-title { font-size: 26px; font-weight: 800; letter-spacing: -.02em; }
 .rc-rating { display: flex; flex-direction: column; align-items: center; margin: 10px 0; }

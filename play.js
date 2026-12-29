@@ -379,7 +379,8 @@ function beginGame({ mode, color, tc, oppName, oppAva, oppRating, myRating, even
   G.headers = { Event: event, White: color === 'w' ? me : oppName, Black: color === 'b' ? me : oppName, WhiteElo: color === 'w' ? myRating : oppRating, BlackElo: color === 'b' ? myRating : oppRating };
   $('play-setup').hidden = true; $('play-game').hidden = false; $('play-result').hidden = true;
   document.body.classList.remove('setup-open');
-  $('play-takeback').hidden = !['bot', 'custom', 'atomic'].includes(mode);
+  $('play-takeback').hidden = !(['bot', 'custom', 'atomic'].includes(mode) || (mode === 'online' && resumable()));
+  $('play-takeback').textContent = mode === 'online' ? '↶ Poproś o cofnięcie' : '↶ Cofnij';
   $('play-draw').hidden = false; $('play-resign').hidden = false;
   resetChat(mode === 'online' || mode === 'lichess');
   $('play-title').textContent = event;
@@ -410,7 +411,12 @@ async function onUserMove(uci) {
   if (G.clocks) G.clocks[mv.color] += G.inc;
   G.last = [mv.from, mv.to];
   A.sound.forSan(mv.san);
-  if (G.mode === 'online') send({ t: 'move', uci, clocks: G.clocks });
+  if (G.mode === 'online') {
+    if (NET.ask) { NET.ask.no(); clearAsk(); }   // zagranie ruchu = odmowa
+    G.tbPending = false;
+    send({ t: 'move', uci, clocks: G.clocks, rev: ++G.rev });
+    saveOnline();
+  }
   afterMove();
   boom(mv);
 }
@@ -550,6 +556,7 @@ async function endGame(res, reason) {
   G.on = false;
   G.queue = [];
   clearInterval(G.timer);
+  if (G.mode === 'online') onlineEnded(res);
   engine.stop();
   const result = res === 'draw' ? '1/2-1/2' : (res === 'win') === (G.color === 'w') ? '1-0' : '0-1';
   const atomic = isAtomic();
@@ -624,28 +631,61 @@ function showResult(res, reason, delta, label) {
 
 // ---------------------------------------------------------------- online (PeerJS)
 const PREFIX = 'analiza-szachy-v1';
-const NET = { peer: null, conn: null, role: null, variant: 'standard' };
+const NET = { peer: null, conn: null, role: null, variant: 'standard', gen: 0 };
+const NET_V = 2;                                   // wersja protokołu: 2 = powrót do partii i prośby o cofnięcie
+const LEAVE_MS = 60000;                            // tyle czasu ma rozłączony gracz na powrót
+const SILENCE_MS = 12000;                          // po takiej ciszy uznajemy połączenie za zerwane
+const OWNER = Math.random().toString(36).slice(2); // ta karta – żeby dwie karty nie grały tej samej partii
+const SAVE_KEY = 'shk-online-';
 // Pokoje atomic mają osobne adresy – starsza wersja aplikacji nie dołączy do nich z niewłaściwymi zasadami.
 const netPrefix = () => (NET.variant === 'atomic' ? PREFIX + '-atomic' : PREFIX);
 const tcLabel = () => NET.tc.replace('+', ' + ') + (NET.variant === 'atomic' ? ' · 💥 atomic' : '');
+const onlineOn = () => G.on && G.mode === 'online';
+/** Starsza wersja aplikacji u przeciwnika nie zna powrotów ani próśb o cofnięcie. */
+const resumable = () => !!NET.gid && NET.opp?.v >= 2;
 function loadPeer() {
   if (window.Peer) return Promise.resolve();
   return new Promise((res, rej) => { const s = document.createElement('script'); s.src = 'vendor/peerjs.min.js'; s.onload = res; s.onerror = rej; document.head.appendChild(s); });
 }
 function send(msg) { try { NET.conn?.open && NET.conn.send(msg); } catch {} }
 function netStatus(html) { $('online-status').innerHTML = html; }
-function closeNet() { try { NET.conn?.close(); } catch {} try { NET.peer?.destroy(); } catch {} NET.peer = NET.conn = null; }
+function closeNet() {
+  NET.gen++;
+  clearInterval(NET.timer);
+  const { conn, peer } = NET;
+  Object.assign(NET, { peer: null, conn: null, gid: null, room: null, lost: null, over: null, ask: null, resumed: false, slept: false });
+  try { conn?.close(); } catch {} try { peer?.destroy(); } catch {}
+  renderNet(); renderAsk();
+}
+function reconnectPeer(peer) { try { if (peer && !peer.destroyed && peer.disconnected) peer.reconnect(); } catch {} }
 function openPeer(id) {
   return new Promise((resolve, reject) => {
     const peer = id ? new window.Peer(id, { debug: 0 }) : new window.Peer({ debug: 0 });
-    const to = setTimeout(() => reject(new Error('timeout')), 12000);
+    const to = setTimeout(() => { try { peer.destroy(); } catch {} reject(new Error('timeout')); }, 12000);
     peer.on('open', () => { clearTimeout(to); resolve(peer); });
     peer.on('error', (e) => { clearTimeout(to); reject(e); });
+    peer.on('disconnected', () => setTimeout(() => { if (NET.peer === peer) reconnectPeer(peer); }, 1000));
+  });
+}
+/** Wiadomości, które przyszły przed podpięciem obsługi, czekają w kolejce. */
+function inbox(conn) {
+  if (conn.q) return;
+  conn.q = [];
+  conn.on('data', (m) => { if (conn.h) conn.h(m); else conn.q.push(m); });
+}
+function firstMsg(conn, ms) {
+  if (conn.q.length) return Promise.resolve(conn.q.shift());
+  return new Promise((resolve) => {
+    const end = (m) => { clearTimeout(to); conn.h = null; resolve(m); };
+    const to = setTimeout(() => end(null), ms);
+    conn.h = end;
+    conn.on('close', () => { if (conn.h === end) end(null); });
   });
 }
 function tryConnect(peer, id, ms = 3000) {
   return new Promise((resolve) => {
     const conn = peer.connect(id, { reliable: true });
+    inbox(conn);
     const to = setTimeout(() => { try { conn.close(); } catch {} resolve(null); }, ms);
     conn.on('open', () => { clearTimeout(to); resolve(conn); });
     conn.on('error', () => { clearTimeout(to); resolve(null); });
@@ -654,46 +694,311 @@ function tryConnect(peer, id, ms = 3000) {
 }
 function hello() {
   const p = A.profile();
-  return { t: 'hello', name: p.name || 'Gracz', rating: p.ratings[categoryOf(NET.tc)] ?? 1200, tc: NET.tc };
+  return { t: 'hello', v: NET_V, name: p.name || 'Gracz', rating: p.ratings[categoryOf(NET.tc)] ?? 1200, tc: NET.tc };
+}
+/** Gość wita się z gospodarzem; false = pokój zajęty. */
+async function greet(conn) {
+  const gen = NET.gen;
+  conn.send(hello());
+  const m = await firstMsg(conn, 5000);
+  if (gen !== NET.gen || m?.t !== 'hello') { try { conn.close(); } catch {} return false; }
+  wire(conn, false);
+  onNet(m, false);
+  return true;
+}
+/** Przyjmuje połączenia: nowy przeciwnik (tylko u gospodarza) albo rozłączony gracz wracający do partii. */
+function listen(peer, takesNew) {
+  peer.on('connection', (conn) => {
+    inbox(conn);
+    conn.on('open', async () => {
+      const m = await firstMsg(conn, 6000);
+      const bye = () => { try { conn.close(); } catch {} };
+      if (!m || NET.peer !== peer) return bye();
+      if (m.t === 'back') {
+        if (!NET.gid || m.gid !== NET.gid) return bye();
+        if (onlineOn()) { conn.send({ t: 'back', gid: NET.gid }); reattach(conn); }
+        else if (NET.over) conn.send(NET.over);
+        return;
+      }
+      if (m.t !== 'hello' || !takesNew || G.on || NET.conn?.open) return bye();
+      netStatus('Przeciwnik dołączył!');
+      wire(conn, true);
+      conn.send(hello());
+      onNet(m, true);
+    });
+  });
 }
 function wire(conn, isHost) {
-  NET.conn = conn;
-  conn.on('data', (m) => onNet(m, isHost));
-  conn.on('close', () => { if (G.on && G.mode === 'online') endGame('win', 'Przeciwnik opuścił partię'); netStatus('Połączenie zamknięte.'); });
-  conn.send(hello());
+  const gen = NET.gen;
+  NET.conn = conn; NET.role = isHost ? 'host' : 'guest'; NET.oppPid = conn.peer; NET.lastSeen = Date.now();
+  conn.h = (m) => { if (gen !== NET.gen) return; seen(); onNet(m, isHost); };
+  while (conn.q.length) conn.h(conn.q.shift());
+  conn.on('close', () => {
+    if (gen !== NET.gen || conn !== NET.conn) return;
+    if (!onlineOn()) netStatus('Połączenie zamknięte.');
+    else if (resumable()) lose();
+    else { endGame('win', 'Przeciwnik opuścił partię'); netStatus('Połączenie zamknięte.'); }
+  });
 }
 /** Gospodarz pokoju losuje kolory i rozpoczyna partię u obu graczy. */
 function hostStart() {
   const myColor = Math.random() < 0.5 ? 'w' : 'b';
-  send({ t: 'start', yourColor: myColor === 'w' ? 'b' : 'w', tc: NET.tc });
+  NET.gid = NET.opp?.v >= 2 ? Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, '0')).join('') : null;
+  send({ t: 'start', yourColor: myColor === 'w' ? 'b' : 'w', tc: NET.tc, gid: NET.gid });
   startOnline(myColor, NET.tc);
 }
+
+// ---------------------------------------------------------------- rozłączenia: minuta na powrót
+const uciList = () => G.chess.history({ verbose: true }).map((m) => m.from + m.to + (m.promotion || ''));
+const stateMsg = (t) => ({ t, rev: G.rev, moves: uciList(), clocks: G.clocks });
+/** Ustawia partię według listy ruchów (powrót do gry, cofnięcie ruchu). */
+function setState({ moves, clocks, rev }) {
+  G.chess = newChess();
+  let mv = null;
+  for (const u of moves) mv = G.chess.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] });
+  G.last = mv ? [mv.from, mv.to] : null;
+  G.queue = []; G.rev = rev;
+  if (clocks && G.clocks) G.clocks = { ...clocks };
+  A.cg.cancelPremove?.();
+  saveOnline();
+  afterMove();
+}
+function saveOnline(left = false) {
+  if (!onlineOn() || !resumable()) return;
+  const key = SAVE_KEY + NET.gid + G.color;
+  try {
+    const cur = JSON.parse(localStorage.getItem(key) || 'null');
+    if (cur && cur.owner !== OWNER && cur.at > (NET.savedAt || 0)) {   // partię przejęła inna karta
+      G.on = false; clearInterval(G.timer); closeNet(); showSetup();
+      return A.toast('Ta partia jest otwarta w innej karcie.');
+    }
+    NET.savedAt = Date.now();
+    localStorage.setItem(key, JSON.stringify({
+      ...stateMsg('save'), key, at: NET.savedAt, left, owner: OWNER, gid: NET.gid, role: NET.role, room: NET.room,
+      opp: NET.opp, oppPid: NET.oppPid, variant: NET.variant, tc: G.tc, color: G.color,
+    }));
+  } catch {}
+}
+function findSaved() {
+  const all = [];
+  try {
+    for (const k of Object.keys(localStorage)) if (k.startsWith(SAVE_KEY)) { try { all.push(JSON.parse(localStorage.getItem(k))); } catch { localStorage.removeItem(k); } }
+  } catch {}
+  return all.filter((r) => r?.gid).sort((a, b) => b.at - a.at);
+}
+function netTick() {
+  if (!onlineOn()) return clearInterval(NET.timer);
+  const now = Date.now(), gap = now - NET.lastTick;
+  NET.lastTick = now; NET.ticks++;
+  saveOnline();
+  if (!onlineOn() || !resumable()) return;
+  if (gap > 15000) {   // to nasze urządzenie spało (uśpiony laptop, telefon w kieszeni)
+    NET.slept = gap >= LEAVE_MS;
+    NET.lastSeen = Math.max(NET.lastSeen, now - SILENCE_MS / 2);
+    if (NET.lost) NET.lost = { deadline: now + (NET.slept ? 15000 : LEAVE_MS), mine: NET.slept, tries: 0 };
+  }
+  if (NET.ticks % 4 === 0) { send({ t: 'ping' }); if (!NET.lost) reconnectPeer(NET.peer); }
+  if (!NET.lost && now - NET.lastSeen > SILENCE_MS) lose();
+  if (!NET.lost) return;
+  renderNet();
+  if (now >= NET.lost.deadline) leaveTimeout(); else if (NET.ticks % 4 === 0) recover();
+}
+function lose() {
+  if (NET.lost || !onlineOn()) return;
+  NET.lost = { deadline: Date.now() + (NET.slept ? 15000 : LEAVE_MS), mine: NET.slept, tries: 0 };
+  A.sound.play('GenericNotify');
+  clearAsk(); G.tbPending = false;
+  renderNet();
+  recover();
+}
+function seen() {
+  NET.lastSeen = Date.now(); NET.slept = false;
+  if (!NET.lost) return;
+  NET.lost = null;
+  renderNet();
+  A.toast('Połączenie wróciło – gracie dalej.');
+  send(stateMsg('sync'));
+}
+function reattach(conn) {
+  const wasLost = !!NET.lost;
+  wire(conn, NET.role === 'host');
+  seen();
+  if (!wasLost) send(stateMsg('sync'));
+}
+/** Jedna próba odzyskania połączenia. Dzwoni gość oraz ten, kto wczytał stronę na nowo; druga strona czeka. */
+async function recover() {
+  const lost = NET.lost, gen = NET.gen;
+  if (!lost || lost.busy) return;
+  lost.busy = true; lost.tries++;
+  const stale = () => gen !== NET.gen || NET.lost !== lost;
+  try {
+    await loadPeer();
+    const guest = NET.role === 'guest', homeId = `${PREFIX}-r-${NET.gid}`;
+    if (guest && lost.tries % 3 === 0) { const p = NET.peer; NET.peer = null; p?.destroy(); }
+    if (!guest && NET.peer && !NET.peer.disconnected && lost.tries % 5 === 0) NET.peer.disconnect();   // odśwież wpis na serwerze
+    if (!NET.peer || NET.peer.destroyed) {
+      let peer;
+      try { peer = await openPeer(guest ? undefined : homeId); }
+      catch (e) { if (e.type !== 'unavailable-id') throw e; peer = await openPeer(); }
+      if (stale()) return peer.destroy();
+      NET.peer = peer;
+      listen(peer, false);
+    } else if (NET.peer.disconnected) { reconnectPeer(NET.peer); await sleep(1500); }
+    if (!guest && !NET.resumed) return;
+    for (const id of guest ? [NET.oppPid, homeId] : [NET.oppPid]) {
+      if (stale()) return;
+      const conn = await tryConnect(NET.peer, id, 4000);
+      if (!conn) continue;
+      if (stale()) return conn.close();
+      conn.send({ t: 'back', gid: NET.gid });
+      const m = await firstMsg(conn, 3000);
+      if (stale()) return;   // druga strona połączyła się już z nami
+      if (m?.t === 'over') return onNet(m, !guest);
+      if (m?.t === 'back' && m.gid === NET.gid) return reattach(conn);
+      conn.close();
+    }
+  } catch { /* następna próba za chwilę */ } finally { lost.busy = false; }
+}
+async function leaveTimeout() {
+  const lost = NET.lost;
+  if (lost.done) return;
+  lost.done = true;
+  if (lost.mine) return endGame('loss', 'Nie było Cię ponad minutę – partia poddana');
+  // Brak przeciwnika czy brak naszego internetu? Rozstrzyga serwer, przez który łączą się gracze.
+  let online = false;
+  try { (await openPeer()).destroy(); online = true; } catch {}
+  if (NET.lost !== lost) return;
+  if (online) endGame('win', 'Przeciwnik nie wrócił w ciągu minuty – partia poddana');
+  else endGame('loss', 'Brak połączenia z internetem ponad minutę – partia poddana');
+}
+function renderNet() {
+  const el = $('play-net');
+  el.hidden = !NET.lost;
+  if (!NET.lost) return;
+  const s = Math.max(0, Math.ceil((NET.lost.deadline - Date.now()) / 1000));
+  const why = navigator.onLine === false ? 'Nie masz internetu.' : NET.lost.mine || NET.resumed ? 'Wracam do partii…' : 'Przeciwnik się rozłączył.';
+  el.innerHTML = `<b>📡 ${why}</b> <span>${s ? `Czas na powrót: <b class="mono">${s} s</b>` : 'Sprawdzam połączenie…'}</span>`;
+}
+/** Po wejściu na stronę: link do pokoju albo powrót do przerwanej partii. true = zajęliśmy ekran. */
+export function openOnline() {
+  const q = JOIN, saved = findSaved();
+  JOIN = null;
+  for (const r of saved.slice(1)) if (Date.now() - r.at > LEAVE_MS) localStorage.removeItem(r.key);
+  const free = (r) => r.left || Date.now() - r.at > 4000;   // nikt teraz w tę partię nie gra
+  const mine = q ? saved.filter((r) => r.room === q.room) : saved;
+  const rec = mine.find(free) || mine[0];
+  if (rec) {
+    if (free(rec)) { resumeGame(rec); return true; }
+    // zapis jest świeży: albo gra inna karta, albo strona właśnie padła – sprawdź za chwilę
+    setTimeout(() => {
+      const r = findSaved().find((x) => x.key === rec.key);
+      if (r && !G.on && (r.left || r.at === rec.at)) resumeGame(r);
+      else if (r && q) netStatus('Ta partia jest otwarta w innej karcie.');
+    }, 5000);
+    if (!q) return false;
+  }
+  if (q) { if (!rec) joinFriend(q.room, q.tc, q.variant); else { A.showTab('play'); setPlaySub('online'); } return true; }
+  return false;
+}
+let JOIN = null;
+function resumeGame(rec) {
+  const age = Date.now() - rec.at;
+  closeNet();
+  Object.assign(NET, { gid: rec.gid, role: rec.role, room: rec.room, opp: rec.opp, oppPid: rec.oppPid, variant: rec.variant, tc: rec.tc, savedAt: rec.at });
+  A.showTab('play'); setPlaySub('online');
+  startOnline(rec.color, rec.tc);
+  NET.resumed = true;
+  if (rec.clocks && rec.moves.length >= 2) rec.clocks[rec.moves.length % 2 ? 'b' : 'w'] -= age;
+  if (age >= LEAVE_MS) rec.clocks = null;
+  try { setState(rec); } catch { localStorage.removeItem(rec.key); }
+  if (age >= LEAVE_MS) endGame('loss', 'Nie wróciłeś w ciągu minuty – partia poddana');
+  else lose();
+}
+/** Wywoływane przy końcu partii online: sprząta zapis i pamięta wynik dla gracza, który jeszcze wróci. */
+function onlineEnded(res) {
+  if (NET.gid) {
+    try { localStorage.removeItem(SAVE_KEY + NET.gid + G.color); } catch {}
+    NET.over = { t: 'over', gid: NET.gid, res: res === 'win' ? 'loss' : res === 'loss' ? 'win' : 'draw' };
+  }
+  NET.lost = null; clearInterval(NET.timer);
+  renderNet(); clearAsk();
+}
+
+// ---------------------------------------------------------------- prośby (cofnięcie ruchu, remis)
+/** Pasek z pytaniem zamiast confirm(), które zatrzymałoby stronę i wyglądało jak rozłączenie. */
+function ask(kind, text, yes, no) { NET.ask = { kind, text, yes, no }; A.sound.play('GenericNotify'); renderAsk(); }
+function clearAsk() { NET.ask = null; renderAsk(); }
+function renderAsk() {
+  const el = $('play-ask'), a = NET.ask;
+  el.hidden = !a;
+  if (a) el.innerHTML = `<b>${esc(a.text)}</b><span class="row"><button class="btn primary" data-ask="yes">Zgoda</button><button class="btn" data-ask="no">Odmów</button></span>`;
+}
+function askTakeback() {
+  if (NET.lost) return A.toast('Poczekaj, aż wróci połączenie.');
+  if (!G.chess.history({ verbose: true }).some((m) => m.color === G.color)) return A.toast('Nie masz jeszcze ruchu do cofnięcia.');
+  if (G.tbAsked === G.rev) return A.toast('Prośba o ten ruch została już wysłana.');
+  G.tbAsked = G.rev; G.tbPending = true;
+  send({ t: 'tb?' });
+  A.toast('Poproszono przeciwnika o cofnięcie ruchu.');
+}
+function acceptTakeback() {
+  const moves = uciList();
+  // cofamy do ostatniego ruchu proszącego: jeden półruch, a jeśli zdążyliśmy odpowiedzieć – dwa
+  moves.splice(-(G.chess.turn() === G.color ? 1 : 2));
+  setState({ moves, clocks: null, rev: G.rev + 1 });
+  send(stateMsg('tb!'));
+}
+
 function onNet(m, isHost) {
   if (m.t === 'hello') {
     NET.opp = m;
     if (isHost) hostStart();
   } else if (m.t === 'start') {
+    NET.gid = m.gid || null;
     startOnline(m.yourColor, m.tc);
-  } else if (m.t === 'move' && G.mode === 'online' && G.on) {
-    const mv = G.chess.move({ from: m.uci.slice(0, 2), to: m.uci.slice(2, 4), promotion: m.uci[4] });
+  } else if (m.t === 'chat') addChat(NET.opp?.name || 'Przeciwnik', m.text, false);
+  else if (m.t === 'rematch?') { if (confirm('Przeciwnik chce rewanżu. Grać?')) { if (isHost) hostStart(); else send(hello()); } }
+  else if (!onlineOn()) { if (NET.over && (m.t === 'ping' || m.t === 'move')) send(NET.over); }
+  else if (m.t === 'move') {
+    if (G.chess.turn() === G.color || (m.rev && m.rev !== G.rev + 1)) return send({ t: 'sync?' });
+    let mv;
+    try { mv = G.chess.move({ from: m.uci.slice(0, 2), to: m.uci.slice(2, 4), promotion: m.uci[4] }); } catch { return send({ t: 'sync?' }); }
+    G.rev++;
+    if (NET.ask?.kind === 'tb') clearAsk();
     if (m.clocks && G.clocks) G.clocks = m.clocks;
     G.last = [mv.from, mv.to];
     A.sound.forSan(mv.san);
+    saveOnline();
     afterMove();
     boom(mv);
     runPremove();
-  } else if (m.t === 'resign') endGame('win', 'Przeciwnik się poddał');
+  } else if (m.t === 'ping') send({ t: 'pong' });
+  else if (m.t === 'sync?') send(stateMsg('sync'));
+  else if (m.t === 'sync') {
+    if (m.rev > G.rev) setState(m);
+    else if (m.rev === G.rev && NET.resumed && m.clocks && G.clocks) G.clocks = m.clocks;   // zegar tego, kto cały czas był w grze
+    NET.resumed = false;
+  } else if (m.t === 'tb?') ask('tb', 'Przeciwnik prosi o cofnięcie ruchu', acceptTakeback, () => send({ t: 'tb-' }));
+  else if (m.t === 'tb!') {
+    if (G.tbPending) { G.tbPending = false; setState(m); A.toast('Ruch cofnięty – zagraj jeszcze raz.'); }
+    else { G.rev = Math.max(G.rev, m.rev) + 1; send(stateMsg('sync')); }   // zdążyliśmy już zagrać dalej – obowiązuje nasza pozycja
+  } else if (m.t === 'tb-') { if (G.tbPending) A.toast('Przeciwnik nie zgodził się na cofnięcie.'); G.tbPending = false; }
+  else if (m.t === 'over') { if (m.gid === NET.gid) endGame(m.res, 'Partia zakończyła się podczas Twojej nieobecności'); }
+  else if (m.t === 'resign') endGame('win', 'Przeciwnik się poddał');
   else if (m.t === 'flag') endGame('win', 'Przeciwnikowi skończył się czas');
-  else if (m.t === 'draw?') { if (confirm('Przeciwnik proponuje remis. Przyjąć?')) { send({ t: 'draw!' }); endGame('draw', 'Remis za zgodą'); } }
+  else if (m.t === 'draw?') ask('draw', 'Przeciwnik proponuje remis', () => { send({ t: 'draw!' }); endGame('draw', 'Remis za zgodą'); }, () => {});
   else if (m.t === 'draw!') endGame('draw', 'Remis za zgodą');
-  else if (m.t === 'chat') addChat(NET.opp?.name || 'Przeciwnik', m.text, false);
-  else if (m.t === 'rematch?') { if (confirm('Przeciwnik chce rewanżu. Grać?')) { if (isHost) hostStart(); else send(hello()); } }
 }
 function startOnline(color, tc) {
   const o = NET.opp || {};
   const p = A.profile();
   const atomic = NET.variant === 'atomic';   // atomic online jest bez rankingu
+  Object.assign(G, { rev: 0, tbAsked: null, tbPending: false });
+  Object.assign(NET, { over: null, lost: null, ask: null, resumed: false, slept: false, ticks: 0, lastTick: Date.now(), lastSeen: Date.now() });
   beginGame({ mode: 'online', variant: NET.variant, color, tc, oppName: o.name || 'Przeciwnik', oppAva: 'cat.png', oppRating: atomic ? undefined : o.rating, myRating: atomic ? undefined : p.ratings[categoryOf(tc)], event: `${atomic ? '💥 Atomic online' : 'Online'} ${tc.replace('+', ' + ')} (${categoryOf(tc)})` });
+  renderNet(); renderAsk();
+  clearInterval(NET.timer);
+  NET.timer = setInterval(netTick, 1000);
 }
 async function hostFriend() {
   NET.tc = $('online-tc').value;
@@ -707,7 +1012,8 @@ async function hostFriend() {
     const link = `${location.origin}${location.pathname}?join=${room}&tc=${encodeURIComponent(NET.tc)}${NET.variant === 'atomic' ? '&v=atomic' : ''}`;
     netStatus(`Wyślij ten link znajomemu – gra zacznie się, gdy go otworzy:<div class="link-box"><input class="mono" readonly value="${esc(link)}"><button class="btn" id="copy-link">Kopiuj</button></div><span class="muted">Strona musi być otwarta pod tym samym adresem (najlepiej wersja z internetu).</span>`);
     $('copy-link').onclick = async () => { try { await navigator.clipboard.writeText(link); A.toast('Skopiowano link.'); } catch { prompt('Skopiuj link:', link); } };
-    NET.peer.on('connection', (conn) => conn.on('open', () => { netStatus('Znajomy dołączył!'); wire(conn, true); }));
+    NET.room = room;
+    listen(NET.peer, true);
   } catch (e) { netStatus('Nie udało się utworzyć pokoju: ' + esc(e.type || e.message)); }
 }
 async function joinFriend(short, tc, variant) {
@@ -721,8 +1027,9 @@ async function joinFriend(short, tc, variant) {
     NET.peer = await openPeer();
     const conn = await tryConnect(NET.peer, `${netPrefix()}-g-${short}`, 8000);
     if (!conn) return netStatus('Nie mogę połączyć – pokój nie istnieje albo znajomy zamknął stronę.');
-    netStatus('Połączono!');
-    wire(conn, false);
+    NET.room = short;
+    listen(NET.peer, false);
+    if (await greet(conn)) netStatus('Połączono!'); else netStatus('Ten pokój jest już zajęty.');
   } catch (e) { netStatus('Błąd połączenia: ' + esc(e.type || e.message)); }
 }
 async function matchmake() {
@@ -737,10 +1044,11 @@ async function matchmake() {
     // 1) spróbuj dołączyć do czekającego gracza
     const me = await openPeer();
     NET.peer = me;
+    listen(me, false);
     for (let k = 0; k < 6; k++) {
       if (NET.peer !== me) return;
       const conn = await tryConnect(me, `${netPrefix()}-lobby-${key}-${k}`, 2500);
-      if (conn) { netStatus('Znaleziono przeciwnika!'); wire(conn, false); return; }
+      if (conn && await greet(conn)) { netStatus('Znaleziono przeciwnika!'); return; }
     }
     // 2) nikt nie czeka – zajmij wolne miejsce w poczekalni i czekaj
     me.destroy();
@@ -750,10 +1058,7 @@ async function matchmake() {
         NET.peer = host;
         netStatus(`Czekam na przeciwnika ${tcLabel()}… (możesz też wysłać komuś link) <button class="btn" id="mm-cancel">Anuluj</button>`);
         $('mm-cancel').onclick = () => { closeNet(); netStatus('Anulowano.'); };
-        host.on('connection', (conn) => {
-          if (NET.conn) { conn.on('open', () => conn.close()); return; }
-          conn.on('open', () => { netStatus('Znaleziono przeciwnika!'); wire(conn, true); });
-        });
+        listen(host, true);
         return;
       } catch (e) { if (e.type !== 'unavailable-id') throw e; }
     }
@@ -1012,8 +1317,11 @@ export function initPlay(api) {
     if (G.mode === 'online') send({ t: 'resign' });
     endGame('loss', 'Poddanie');
   };
-  $('play-draw').onclick = () => { if (G.on && G.mode === 'online') { send({ t: 'draw?' }); A.toast('Zaproponowano remis.'); } else if (G.on) A.toast('Bot nie przyjmuje remisów 😺'); };
+  $('play-draw').onclick = () => { if (G.on && G.mode === 'online') { if (NET.lost) return A.toast('Poczekaj, aż wróci połączenie.'); send({ t: 'draw?' }); A.toast('Zaproponowano remis.'); } else if (G.on) A.toast('Bot nie przyjmuje remisów 😺'); };
+  $('play-ask').onclick = (e) => { const b = e.target.closest('[data-ask]'), a = NET.ask; if (b && a) { clearAsk(); a[b.dataset.ask](); } };
+  window.addEventListener('pagehide', () => saveOnline(true));
   $('play-takeback').onclick = () => {
+    if (onlineOn()) return askTakeback();
     if (!G.on || !['bot', 'custom', 'atomic'].includes(G.mode)) return;
     G.chess.undo(); if (G.chess.turn() !== G.color) G.chess.undo();
     const h = G.chess.history({ verbose: true }); const l = h[h.length - 1];
@@ -1034,7 +1342,7 @@ export function initPlay(api) {
     if (r === 'new') { showSetup(); closeNet(); if (G.mode === 'career') { setPlaySub('career'); renderCareer(); } }
     if (r === 'tour-next') startTourRound();
     if (r === 'rematch') {
-      if (G.mode === 'online') { send({ t: 'rematch?' }); A.toast('Wysłano propozycję rewanżu.'); }
+      if (G.mode === 'online') { if (!NET.conn?.open) A.toast('Przeciwnik już wyszedł.'); else { send({ t: 'rematch?' }); A.toast('Wysłano propozycję rewanżu.'); } }
       else if (G.mode === 'lichess') lichessStart('ai');
       else if (G.mode === 'atomic') startAtomic(G.lastSetup.bot, G.lastSetup.color === 'w' ? 'b' : 'w', G.tc);
       else if (G.lastSetup) startBotGame(G.lastSetup.bot, { mode: G.lastSetup.kind, color: G.lastSetup.color === 'w' ? 'b' : 'w', tc: G.tc, coachGame: G.lastSetup.coachGame, meow: G.lastSetup.meow });
@@ -1045,7 +1353,7 @@ export function initPlay(api) {
   renderBots();
   setPlaySub(A.store.get('playSub', 'bots'));
   const q = new URLSearchParams(location.search);
-  if (q.get('join')) { const j = q.get('join'), tc = q.get('tc'), v = q.get('v'); history.replaceState(null, '', location.pathname); joinFriend(j, tc, v); }
+  if (q.get('join')) { JOIN = { room: q.get('join'), tc: q.get('tc'), variant: q.get('v') }; history.replaceState(null, '', location.pathname); }   // dokończy openOnline()
 }
 /** „Graj od tej pozycji”: gracz prowadzi stronę, która jest na ruchu, przeciwnik = wybrany bot. */
 export function playFromFen(fen) {

@@ -15,6 +15,7 @@ function commands() {
     ['Start – strona główna', 'home dom', go('home')],
     ['Graj z botem', 'kot boty silnik', () => A.play.bots()],
     ['Kariera z silnikiem', 'ranking awans', () => A.play.career()],
+    ['Atomic chess', 'szachy atomowe wariant wybuch', () => A.play.atomic()],
     ['Graj online / ze znajomym', 'link matchmaking przeciwnik', () => A.play.friend()],
     ['Graj na lichess', 'lichess seek', go('play', () => document.querySelector('#play-sub [data-sub=lichess]')?.click())],
     ['Graj od tej pozycji (z botem)', 'kontynuuj silnik pozycja', () => A.playFromPosition()],

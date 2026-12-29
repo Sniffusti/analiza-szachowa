@@ -1046,3 +1046,11 @@ body.coords-out .cg-wrap coords.files { left: 0 !important; bottom: -18px !impor
 /* Meowtens */
 .cat-says.meow .cat-ava { border-radius: 50%; background: #241c3a; }
 .meow-name { display: block; font-size: 12px; letter-spacing: .04em; text-transform: uppercase; color: #b79bff; margin-bottom: 2px; }
+
+/* Atomic chess */
+.atomic-rules { margin: 8px 0 12px; padding-left: 18px; display: grid; gap: 6px; font-size: 13.5px; line-height: 1.45; }
+#play-atomic-pane .bot-hero { margin: 10px 0; }
+.boom { position: absolute; width: 12.5%; height: 12.5%; z-index: 12; pointer-events: none; border-radius: 50%; background: radial-gradient(circle, #fff 0%, #ffe066 30%, #ff7b00 55%, #d6000088 72%, #0000 78%); animation: boom .6s ease-out both; }
+.boom.center { animation-name: boom-big; }
+@keyframes boom { 0% { transform: scale(.3); opacity: 1; } 45% { transform: scale(1.25); opacity: .95; } 100% { transform: scale(1.5); opacity: 0; } }
+@keyframes boom-big { 0% { transform: scale(.5); opacity: 1; } 45% { transform: scale(2); opacity: .95; } 100% { transform: scale(2.6); opacity: 0; } }

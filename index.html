@@ -303,6 +303,7 @@
               <button data-sub="online">Online</button>
               <button data-sub="lichess">Lichess</button>
               <button data-sub="engine">Własny poziom</button>
+              <button data-sub="atomic">💥 Atomic</button>
             </div>
 
             <div id="play-bots-pane">
@@ -364,6 +365,25 @@
                 </div>
                 <button class="btn primary big" id="play-start">Graj</button>
               </div>
+            </div>
+            <div id="play-atomic-pane" hidden>
+              <div class="card">
+                <div class="eyebrow" style="margin-top:0">💥 Atomic chess – szachy atomowe</div>
+                <ul class="atomic-rules">
+                  <li>Każde <b>bicie to wybuch</b>: znika bijący, zbita bierka i wszystkie figury na 8 sąsiednich polach. Pionki obok wybuchu zostają.</li>
+                  <li><b>Wysadź króla</b> przeciwnika, a wygrywasz od razu – nawet gdy sam stoisz pod szachem. Zwykły mat też działa.</li>
+                  <li>Król nie może bić i nie wolno wysadzić własnego króla.</li>
+                  <li>Gdy króle stoją obok siebie, szach nie działa.</li>
+                </ul>
+                <div class="bot-grid" id="atomic-bots"></div>
+                <div id="atomic-say"></div>
+                <div class="row">
+                  <select id="atomic-color"><option value="r" selected>Losowy kolor</option><option value="w">Gram białymi</option><option value="b">Gram czarnymi</option></select>
+                  <select id="atomic-tc"><option value="0" selected>Bez zegara</option><option value="3+2">3 + 2</option><option value="5+0">5 min</option><option value="10+0">10 min</option><option value="15+10">15 + 10</option></select>
+                </div>
+                <button class="btn primary big" id="atomic-start">💥 Graj w atomic</button>
+              </div>
+              <p class="muted">Partie atomic nie zmieniają rankingu i nie trafiają do historii, bo Stockfish i przegląd partii nie znają tych zasad.</p>
             </div>
             <div id="play-lichess-pane" hidden>
               <div class="card">

@@ -1,6 +1,7 @@
 // Graj: boty-kotki, Kariera (rosnący ranking), własny ranking silnika, gra online (link dla znajomego
 // i matchmaking przez PeerJS – bez serwera), partie na lichess (Board API po zalogowaniu).
 import { Chess } from './vendor/chess.js';
+import { AtomicChess, search as atomicSearch } from './atomic.js';
 import { Engine, WASM_ID } from './engine.js';
 import * as C from './classify.js';
 import { idb } from './store.js';
@@ -62,11 +63,14 @@ export function categoryOf(tcStr) {
 
 const G = { chess: null, color: 'w', on: false, mode: null, clocks: null, timer: null, last: null, inc: 0 };
 
+// Zasady bieżącej partii: zwykłe szachy albo atomic.
+const newChess = (fen) => (G.mode === 'atomic' ? new AtomicChess(fen || undefined) : new Chess(fen || undefined));
+
 // ---------------------------------------------------------------- wspólne
 /** Pozycja po `ply` półruchach (do przeglądania w trakcie partii). */
 function positionAt(ply) {
   const hist = G.chess.history({ verbose: true });
-  const c = new Chess(hist[0]?.before || G.chess.fen());
+  const c = newChess(hist[0]?.before || G.chess.fen());
   let last = null;
   for (let i = 0; i < ply; i++) last = c.move(hist[i].san);
   return { fen: c.fen(), last: last ? [last.from, last.to] : null };
@@ -95,7 +99,7 @@ function view() {
   if (!browsing && G.hint && G.hint.fen === G.chess.fen()) shapes.push({ orig: G.hint.uci.slice(0, 2), dest: G.hint.uci.slice(2, 4), brush: 'green' });
   A.S.train = {
     fen: browsing ? pos.fen : G.chess.fen(), lastMove: browsing ? pos.last : G.last, orientation: G.color === 'w' ? 'white' : 'black', hideEval: true, shapes, onMove: onUserMove,
-    onKey, locked: browsing,
+    onKey, locked: browsing, rules: G.mode === 'atomic' ? newChess : undefined,
     players: G.headers,
     playerColor: live ? (G.color === 'w' ? 'white' : 'black') : undefined,
     premoves: live && !browsing ? G.queue || [] : [],
@@ -363,8 +367,9 @@ function resetChat(on) {
 
 function beginGame({ mode, color, tc, oppName, oppAva, oppRating, myRating, event, elo, fen, coach = false, coachGame = false }) {
   const [base, inc] = String(tc || '0').split('+').map(Number);
+  G.mode = mode;
   Object.assign(G, {
-    chess: new Chess(fen || undefined), color, on: true, mode, last: null, tc: String(tc || '0'), queue: [], pendingUci: null, viewPly: null,
+    chess: newChess(fen), color, on: true, mode, last: null, tc: String(tc || '0'), queue: [], pendingUci: null, viewPly: null,
     clocks: base ? { w: base * 60000, b: base * 60000 } : null, inc: (inc || 0) * 1000,
     oppName, oppAva, oppRating, myRating, elo, tour: false, hard: false, coachOn: coach, coachGame, hint: null,
   });
@@ -373,7 +378,7 @@ function beginGame({ mode, color, tc, oppName, oppAva, oppRating, myRating, even
   G.headers = { Event: event, White: color === 'w' ? me : oppName, Black: color === 'b' ? me : oppName, WhiteElo: color === 'w' ? myRating : oppRating, BlackElo: color === 'b' ? myRating : oppRating };
   $('play-setup').hidden = true; $('play-game').hidden = false; $('play-result').hidden = true;
   document.body.classList.remove('setup-open');
-  $('play-takeback').hidden = mode !== 'bot' && mode !== 'custom';
+  $('play-takeback').hidden = !['bot', 'custom', 'atomic'].includes(mode);
   $('play-draw').hidden = false; $('play-resign').hidden = false;
   resetChat(mode === 'online' || mode === 'lichess');
   $('play-title').textContent = event;
@@ -387,12 +392,13 @@ function afterMove() {
   if (coachOn()) { const n = G.chess.history().length; coachMove(n); if (G.chess.turn() === G.color) coachEval(G.chess.fen()); }
   renderMoveList(); renderClocks(); view();
   const c = G.chess;
-  if (c.isCheckmate()) return endGame(c.turn() === G.color ? 'loss' : 'win', 'Mat');
+  if (c.isCheckmate()) return endGame(c.turn() === G.color ? 'loss' : 'win', c.kingExploded?.() ? 'Król wysadzony w powietrze 💥' : 'Mat');
   if (c.isStalemate()) return endGame('draw', 'Pat');
   if (c.isThreefoldRepetition()) return endGame('draw', 'Trzykrotne powtórzenie');
   if (c.isInsufficientMaterial()) return endGame('draw', 'Za mało materiału');
   if (c.isDraw()) return endGame('draw', 'Zasada 50 ruchów');
   if ((G.mode === 'bot' || G.mode === 'career' || G.mode === 'custom') && c.turn() !== G.color) engineMove();
+  if (G.mode === 'atomic' && c.turn() !== G.color) atomicMove();
 }
 async function onUserMove(uci) {
   if (G.viewPly !== null && G.viewPly !== undefined) { G.viewPly = null; renderMoveList(); view(); return; }
@@ -405,6 +411,7 @@ async function onUserMove(uci) {
   A.sound.forSan(mv.san);
   if (G.mode === 'online') send({ t: 'move', uci, clocks: G.clocks });
   afterMove();
+  boom(mv);
 }
 
 // ---------------------------------------------------------------- silnik
@@ -467,6 +474,74 @@ async function startBotGame(bot, opts = {}) {
   if (G.chess.turn() !== color) engineMove();
 }
 
+// ---------------------------------------------------------------- atomic chess
+const ATOMIC_BOTS = [
+  { name: 'Iskierka', cat: 0, level: 'Początkujący', say: 'Miau? Co robi ten czerwony guzik?', opts: { depth: 1, noise: 200, blunder: 0.3 } },
+  { name: 'Petarda', cat: 2, level: 'Łatwy', say: 'Lubię, jak coś robi BUM!', opts: { depth: 2, noise: 100, blunder: 0.12 } },
+  { name: 'Lont', cat: 5, level: 'Średni', say: 'Pilnuj figur obok swojego króla…', opts: { depth: 3, noise: 40, blunder: 0.03 } },
+  { name: 'Dynamit', cat: 8, level: 'Trudny', say: 'Jedno nieuważne posunięcie i po królu.', opts: { depth: 4, noise: 12 } },
+  { name: 'Atomowy Kot', cat: 15, level: 'Mistrz', say: 'Liczę każdą reakcję łańcuchową. Mrrr.', opts: { depth: 30, ms: 2500 } },
+];
+let atomicWorker = null, atomicId = 0;
+/** Ruch silnika atomic w osobnym wątku; gdy przeglądarka go nie obsługuje – liczymy na miejscu. */
+function atomicThink(fen, opts) {
+  return new Promise((resolve) => {
+    const here = () => { atomicWorker = null; resolve(atomicSearch(fen, { ...opts, ms: Math.min(opts.ms || 1000, 1000) })); };
+    try {
+      atomicWorker ||= new Worker('atomic-worker.js', { type: 'module' });
+      const id = ++atomicId;
+      atomicWorker.onerror = here;
+      atomicWorker.onmessage = (e) => { if (e.data.id === id) resolve(e.data.res); };
+      atomicWorker.postMessage({ id, fen, opts });
+    } catch { here(); }
+  });
+}
+async function atomicMove() {
+  const chess = G.chess, fen = chess.fen(), t0 = performance.now();
+  const history = chess.history({ verbose: true }).map((m) => m.before.split(' ').slice(0, 4).join(' '));
+  const opts = { ...G.engOpts, history };
+  if (G.clocks) opts.ms = Math.max(50, Math.min(opts.ms || 1000, G.clocks[chess.turn()] / 25 + G.inc / 2));
+  const res = await atomicThink(fen, opts);
+  const think = performance.now() - t0;
+  if (think < 500) await sleep(500 - think);
+  // w międzyczasie gracz mógł cofnąć ruch, poddać się albo zacząć nową partię
+  if (!G.on || G.chess !== chess || chess.fen() !== fen || !res) return;
+  const m = chess.move({ from: res.uci.slice(0, 2), to: res.uci.slice(2, 4), promotion: res.uci[4] });
+  if (G.clocks) G.clocks[m.color] += G.inc;
+  G.last = [m.from, m.to];
+  A.sound.forSan(m.san);
+  afterMove();
+  boom(m);
+  runPremove();
+}
+/** Animacja wybuchu na planszy (tylko atomic). */
+function boom(m) {
+  const box = $('board').querySelector('cg-container');
+  if (!box || !m.exploded?.length) return;
+  for (const sq of m.exploded) {
+    const x = sq.charCodeAt(0) - 97, y = +sq[1] - 1;
+    const el = document.createElement('i');
+    el.className = 'boom' + (sq === m.to ? ' center' : '');
+    el.style.left = (G.color === 'w' ? x : 7 - x) * 12.5 + '%';
+    el.style.top = (G.color === 'w' ? 7 - y : y) * 12.5 + '%';
+    box.appendChild(el);
+    setTimeout(() => el.remove(), 750);
+  }
+}
+function startAtomic(bot, color, tc) {
+  engine.stop();
+  G.engOpts = bot.opts;
+  G.lastSetup = { kind: 'atomic', bot, color };
+  beginGame({ mode: 'atomic', color, tc, oppName: bot.name, oppAva: botAva(bot), event: `💥 Atomic: ${bot.name} (${bot.level.toLowerCase()})` });
+  if (color === 'b') atomicMove();
+}
+function renderAtomic() {
+  const sel = Math.min(A.store.get('atomicBot', 1), ATOMIC_BOTS.length - 1), b = ATOMIC_BOTS[sel];
+  $('atomic-bots').innerHTML = ATOMIC_BOTS.map((x, i) => `<button class="bot ${i === sel ? 'on' : ''}" data-abot="${i}" title="${esc(x.name)}"><img src="${botAva(x)}" alt="" onerror="this.src='cat.png'"><span>${esc(x.level)}</span></button>`).join('');
+  $('atomic-say').innerHTML = `<div class="bot-hero"><img src="${botAva(b)}" alt=""><div class="bubble"><b>${esc(b.name)}</b><br>${esc(b.say)}</div></div>`;
+  return b;
+}
+
 // ---------------------------------------------------------------- koniec partii
 async function endGame(res, reason) {
   if (!G.on) return;
@@ -476,7 +551,8 @@ async function endGame(res, reason) {
   clearInterval(G.timer);
   engine.stop();
   const result = res === 'draw' ? '1/2-1/2' : (res === 'win') === (G.color === 'w') ? '1-0' : '0-1';
-  G.pgn = pgnOf(result);
+  const atomic = G.mode === 'atomic';
+  G.pgn = atomic ? null : pgnOf(result);
   const score = res === 'win' ? 1 : res === 'draw' ? 0.5 : 0;
   const p = A.profile();
   let delta = 0, label = '';
@@ -517,9 +593,10 @@ async function endGame(res, reason) {
   if (G.mode === 'online' && p.ratings[categoryOf(G.tc)] !== undefined) A.pushRating(categoryOf(G.tc), p.ratings[categoryOf(G.tc)]);
   A.markActive();
   A.saveProfile(p);
-  const games = (await idb.get('games')) || [];
-  games.unshift({ id: Date.now().toString(36), date: new Date().toISOString().slice(0, 10), mode: G.mode, white: G.headers.White, black: G.headers.Black, result, tc: G.tc, pgn: G.pgn, me: G.color });
-  await idb.set('games', games.slice(0, 300));
+  // partii atomic nie zapisujemy – historia i przegląd zakładają zwykłe zasady
+  const games = atomic ? null : (await idb.get('games')) || [];
+  games?.unshift({ id: Date.now().toString(36), date: new Date().toISOString().slice(0, 10), mode: G.mode, white: G.headers.White, black: G.headers.Black, result, tc: G.tc, pgn: G.pgn, me: G.color });
+  if (games) await idb.set('games', games.slice(0, 300));
   A.sound.play(res === 'win' ? 'Confirmation' : res === 'loss' ? 'Error' : 'GenericNotify');
   for (const id of ['play-takeback', 'play-draw', 'play-resign', 'play-hint']) $(id).hidden = true;
   showResult(res, reason, delta, label);
@@ -527,7 +604,8 @@ async function endGame(res, reason) {
 }
 function showResult(res, reason, delta, label) {
   const t = res === 'win' ? 'Wygrałeś!' : res === 'loss' ? 'Przegrałeś' : 'Remis';
-  const say = res === 'win' ? 'Świetna wygrana! Przejrzyjmy ją razem, ruch po ruchu.' : res === 'loss' ? 'Nie poddawaj się – zobaczmy, gdzie partia się odwróciła.' : 'Wyrównana walka! Sprawdźmy kluczowe momenty.';
+  const atomic = G.mode === 'atomic';
+  const say = atomic ? (res === 'win' ? 'BUM! Świetna robota, saperze!' : res === 'loss' ? 'Ojej, wybuchło nie po tej stronie… Spróbuj jeszcze raz!' : 'Nikt nie wyleciał w powietrze. Remis!') : res === 'win' ? 'Świetna wygrana! Przejrzyjmy ją razem, ruch po ruchu.' : res === 'loss' ? 'Nie poddawaj się – zobaczmy, gdzie partia się odwróciła.' : 'Wyrównana walka! Sprawdźmy kluczowe momenty.';
   const p = A.profile();
   const val = G.mode === 'career' ? p.career.rating : G.mode === 'online' ? p.ratings[categoryOf(G.tc)] : p.rating;
   $('play-result').hidden = false;
@@ -537,7 +615,7 @@ function showResult(res, reason, delta, label) {
     ${G.tourInfo || ''}
     ${G.coachGame ? meowSays(G.vsMeow ? (res === 'win' ? 'Mrrau… pokonałeś mnie! Jestem z Ciebie dumny. Przejrzyjmy, co poszło najlepiej.' : res === 'loss' ? 'Hehe, tym razem moje! Ale spokojnie – przejrzyjmy razem, gdzie partia się odwróciła.' : 'Remis! Dobra walka, mrr. Zobaczmy kluczowe momenty.') : say) : A.catSays(say)}
     ${G.tourNext ? '<button class="btn primary big" data-r="tour-next">Następna runda turnieju →</button>' : ''}
-    <button class="btn ${G.tourNext ? '' : 'primary big'}" data-r="review">★ Przegląd partii</button>
+    ${atomic ? '' : `<button class="btn ${G.tourNext ? '' : 'primary big'}" data-r="review">★ Przegląd partii</button>`}
     <div class="row"><button class="btn" data-r="new">${G.tour ? 'Do kariery' : 'Nowa partia'}</button>${G.tour ? '' : '<button class="btn" data-r="rematch">Rewanż</button>'}</div>
   </div>`;
   fx.pop($('play-result').firstElementChild);
@@ -825,9 +903,10 @@ function startTourRound() {
 function setPlaySub(s) {
   if (!G.on) showSetup();
   for (const b of $('play-sub').children) b.classList.toggle('active', b.dataset.sub === s);
-  for (const id of ['bots', 'coach', 'career', 'online', 'lichess', 'engine']) $('play-' + id + '-pane').hidden = id !== s;
+  for (const id of ['bots', 'coach', 'career', 'online', 'lichess', 'engine', 'atomic']) $('play-' + id + '-pane').hidden = id !== s;
   if (s === 'coach') renderCoachSetup();
   if (s === 'career') renderCareer();
+  if (s === 'atomic') renderAtomic();
   if (s === 'online') renderOnlineRatings();
   A.store.set('playSub', s);
 }
@@ -911,6 +990,8 @@ export function initPlay(api) {
   $('chat-form').onsubmit = (e) => { e.preventDefault(); sendChat($('chat-input').value); $('chat-input').value = ''; };
   $('chat-quick').onclick = (e) => { const b = e.target.closest('button'); if (b) sendChat(b.textContent); };
   $('play-start').onclick = () => { const elo = +$('play-elo').value; startBotGame({ ...botForElo(elo), name: `Stockfish ${elo}`, elo }, { mode: 'custom', color: pickColor($('play-color').value), tc: $('play-tc').value }); };
+  $('atomic-bots').onclick = (e) => { const b = e.target.closest('[data-abot]'); if (b) { A.store.set('atomicBot', +b.dataset.abot); renderAtomic(); } };
+  $('atomic-start').onclick = () => startAtomic(renderAtomic(), pickColor($('atomic-color').value), $('atomic-tc').value);
   $('online-friend').onclick = hostFriend;
   $('online-seek').onclick = matchmake;
   $('play-resign').onclick = async () => {
@@ -921,7 +1002,7 @@ export function initPlay(api) {
   };
   $('play-draw').onclick = () => { if (G.on && G.mode === 'online') { send({ t: 'draw?' }); A.toast('Zaproponowano remis.'); } else if (G.on) A.toast('Bot nie przyjmuje remisów 😺'); };
   $('play-takeback').onclick = () => {
-    if (!G.on || !['bot', 'custom'].includes(G.mode)) return;
+    if (!G.on || !['bot', 'custom', 'atomic'].includes(G.mode)) return;
     G.chess.undo(); if (G.chess.turn() !== G.color) G.chess.undo();
     const h = G.chess.history({ verbose: true }); const l = h[h.length - 1];
     G.last = l ? [l.from, l.to] : null;
@@ -943,6 +1024,7 @@ export function initPlay(api) {
     if (r === 'rematch') {
       if (G.mode === 'online') { send({ t: 'rematch?' }); A.toast('Wysłano propozycję rewanżu.'); }
       else if (G.mode === 'lichess') lichessStart('ai');
+      else if (G.mode === 'atomic') startAtomic(G.lastSetup.bot, G.lastSetup.color === 'w' ? 'b' : 'w', G.tc);
       else if (G.lastSetup) startBotGame(G.lastSetup.bot, { mode: G.lastSetup.kind, color: G.lastSetup.color === 'w' ? 'b' : 'w', tc: G.tc, coachGame: G.lastSetup.coachGame, meow: G.lastSetup.meow });
     }
   });
@@ -964,4 +1046,5 @@ export function playFromFen(fen) {
 export function quickPlay(tc) { A.showTab('play'); setPlaySub('online'); $('online-tc').value = tc; matchmake(); }
 export function playBots() { A.showTab('play'); setPlaySub('bots'); }
 export function playCareer() { A.showTab('play'); setPlaySub('career'); }
+export function playAtomic() { A.showTab('play'); setPlaySub('atomic'); }
 export function playFriend() { A.showTab('play'); setPlaySub('online'); }

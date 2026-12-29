@@ -15,7 +15,7 @@ import { initTraining, onShowTab, addMistakesFromReview, drills, openPuzzles, re
 import { initHome, renderHome, miniBoard, renderRatings } from './home.js';
 import { renderProfilePage } from './profilepage.js';
 import { initStudy, onShowStudyTab, catSays, setStudySub } from './study.js';
-import { initPlay, onShowPlayTab, quickPlay, playBots, playCareer, playFriend, playFromFen } from './play.js';
+import { initPlay, onShowPlayTab, quickPlay, playBots, playCareer, playFriend, playAtomic, playFromFen } from './play.js';
 import { initProfile, profile, saveProfile, lichessToken, lichessUser, avatarHtml, markActive, streak, pushRating, ratingHistory } from './profile.js';
 
 // ---------- narzędzia ----------
@@ -222,11 +222,14 @@ function badgeHtml(cls, size = 18) {
   return `<svg class="badge" width="${size}" height="${size}" viewBox="0 0 24 24"><title>${C.CLASSES[cls].label}</title>${iconInner(cls)}</svg>`;
 }
 
+/** Zasady dla pozycji na planszy: zwykłe szachy albo wariant podany przez bieżący tryb (np. atomic). */
+const boardChess = () => (S.train?.rules ? S.train.rules(S.train.fen) : new Chess(S.train ? S.train.fen : curFen()));
+
 function updateBoard() {
   if (S.editor) return;
   const T = S.train;
   const fen = T ? T.fen : curFen();
-  const chess = new Chess(fen);
+  const chess = boardChess();
   const turn = chess.turn() === 'w' ? 'white' : 'black';
   const lm = T ? (T.lastMove ? { from: T.lastMove[0], to: T.lastMove[1] } : null) : curLastMove();
   // tryb partii: gracz ma stały kolor – poza swoim ruchem może planować premove'y (także łańcuch)
@@ -368,7 +371,7 @@ function choosePromotion(color) {
 
 async function onUserMove(orig, dest) {
   if (S.editor) { syncEditorFen(); return; }
-  const chess = new Chess(S.train ? S.train.fen : curFen());
+  const chess = boardChess();
   const piece = chess.get(orig);
   let promotion;
   if (piece?.type === 'p' && (dest[1] === '8' || dest[1] === '1')) promotion = await choosePromotion(piece.color);
@@ -378,7 +381,7 @@ async function onUserMove(orig, dest) {
 /** Zagranie ruchu UCI w bieżącej pozycji (główna linia albo wariant). */
 function playUci(uci, opts = {}) {
   if (S.train) {
-    const c = new Chess(S.train.fen);
+    const c = boardChess();
     let tm;
     try { tm = c.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), ...(uci[4] ? { promotion: uci[4] } : {}) }); } catch { updateBoard.key = null; updateBoard(); return false; }
     updateBoard.key = null;
@@ -1925,7 +1928,7 @@ async function init() {
   });
   const EX = initExtras({
     S, cg, store, toast, sound, render, showTab, exportPgn, openPuzzles,
-    play: { bots: playBots, career: playCareer, friend: playFriend },
+    play: { bots: playBots, career: playCareer, friend: playFriend, atomic: playAtomic },
     playFromPosition: () => playFromFen(curFen()),
     openDrills: () => { showTab('study'); setStudySub('drills'); },
     newAnalysis: () => { setGame(gameFromFen(new Chess().fen())); showTab('analysis'); setAnSub('engine'); },
